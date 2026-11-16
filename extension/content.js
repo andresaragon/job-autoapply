@@ -30,7 +30,7 @@
     if (url.includes("smartrecruiters.com")) {
       return "smartrecruiters";
     }
-    if (url.includes("zohorecruit.com") || url.includes("zohorecruit.eu") || document.querySelector("lyte-input, [data-field-name], .recruit-form")) {
+    if (url.includes("zohorecruit.com") || url.includes("zohorecruit.eu") || document.querySelector("lyte-input, crux-text-component, portal-manual-apply, rec-form-component, [data-field-name], .recruit-form")) {
       return "zohorecruit";
     }
     return "generic";
@@ -55,6 +55,14 @@
       element.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
       element.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
       element.dispatchEvent(new Event("blur", { bubbles: true, composed: true }));
+
+      // Si el elemento está dentro de un Web Component de Zoho (Lyte), sincronizar reactividad
+      const lyteInput = element.closest("lyte-input");
+      if (lyteInput && lyteInput.component && typeof lyteInput.component.setData === "function") {
+        try {
+          lyteInput.component.setData("ltPropValue", value);
+        } catch {}
+      }
 
       // Estilo de confirmación visual verde esmeralda
       element.style.transition = "all 0.3s ease";
@@ -103,9 +111,21 @@
       if (input.tagName && input.tagName.toLowerCase() === "select") {
         continue;
       }
-      // Ignorar inputs ocultos o botones
+      // Ignorar inputs ocultos, botones, checkboxes, radios o adjuntos
       const type = (input.getAttribute("type") || "text").toLowerCase();
-      if (type === "hidden" || type === "submit" || type === "button" || type === "checkbox" || type === "radio") {
+      if (type === "hidden" || type === "submit" || type === "button" || type === "checkbox" || type === "radio" || type === "file") {
+        continue;
+      }
+      // Ignorar inputs deshabilitados o de solo lectura
+      if (input.disabled || input.readOnly) {
+        continue;
+      }
+      // Ignorar inputs ya completados en esta ejecución para no sobreescribir con otro campo
+      if (filledEls.some((f) => f.el === input)) {
+        continue;
+      }
+      // Ignorar inputs de búsqueda internos en dropdowns (evitar falsos positivos como 'Search country with dial code')
+      if (input.closest("lyte-drop-box, .lyteDropdownSearch") || (input.placeholder && /search.*dial.*code/i.test(input.placeholder))) {
         continue;
       }
 
@@ -203,7 +223,8 @@
           "[data-field-name='First_Name'] input",
           "[data-field-name='first_name'] input",
           "input[data-qa='first-name']",
-          "input[autocomplete='given-name']"
+          "input[autocomplete='given-name']",
+          ".cnl-firstname-row input"
         ],
         keywords: ["first name", "firstname", "first_name", "nombre", "primer nombre", "given name"]
       },
@@ -219,7 +240,8 @@
           "[data-field-name='Last_Name'] input",
           "[data-field-name='last_name'] input",
           "input[data-qa='last-name']",
-          "input[autocomplete='family-name']"
+          "input[autocomplete='family-name']",
+          ".cnl-lastname-row input"
         ],
         keywords: ["last name", "lastname", "last_name", "apellido", "apellidos", "family name", "surname"]
       },
@@ -353,7 +375,7 @@
             const inner = el.querySelector("input, textarea") || (el.shadowRoot && el.shadowRoot.querySelector("input, textarea"));
             if (inner) el = inner;
           }
-          if (isVisible(el)) {
+          if (isVisible(el) && !filledEls.some((f) => f.el === el)) {
             targetEl = el;
             break;
           }
@@ -414,6 +436,33 @@
         // id con caracteres raros: seguir con otras estrategias
       }
     }
+
+    // Zoho Recruit y portales con id de etiqueta correlacionado con name o id
+    if (el.name) {
+      try {
+        const zohoLbl = document.getElementById("crc-label-" + el.name) || document.querySelector(`[id*="label-${CSS.escape(el.name)}"]`);
+        if (zohoLbl && clean(zohoLbl.textContent)) return clean(zohoLbl.textContent);
+      } catch {}
+    }
+    if (el.id) {
+      try {
+        const zohoLbl = document.getElementById("crc-label-" + el.id);
+        if (zohoLbl && clean(zohoLbl.textContent)) return clean(zohoLbl.textContent);
+      } catch {}
+    }
+
+    // Contenedores Web Components de Zoho Recruit (lyte-input, crux-text-component)
+    const lyteWrapper = el.closest("lyte-input, crux-text-component, crux-picklist-component");
+    if (lyteWrapper) {
+      const lyteName = lyteWrapper.getAttribute("lt-prop-name") || lyteWrapper.id;
+      if (lyteName) {
+        try {
+          const zohoLbl = document.getElementById("crc-label-" + lyteName);
+          if (zohoLbl && clean(zohoLbl.textContent)) return clean(zohoLbl.textContent);
+        } catch {}
+      }
+    }
+
     const labelledBy = el.getAttribute("aria-labelledby");
     if (labelledBy) {
       const t = labelledBy.split(/\s+/).map((id) => document.getElementById(id)?.textContent || "").join(" ");
@@ -435,8 +484,16 @@
       const attr = dataField.getAttribute("data-field-name");
       if (attr) return clean(attr.replace(/_/g, " "));
     }
+
+    // Contenedores estándar de formulario (Zoho .crc-form-row, Bootstrap .form-group, Tailwind, etc.)
+    const formRow = el.closest(".crc-form-row, [class*='form-row'], .form-group, .field, [class*='field-row'], [class*='form-field'], .cxElementWrapper");
+    if (formRow) {
+      const l = formRow.querySelector("label, .crm-from-label, .crc-label-text, [class*='Label'], [class*='label'], legend");
+      if (l && !l.contains(el) && clean(l.textContent)) return clean(l.textContent);
+    }
+
     let node = el.parentElement;
-    for (let i = 0; i < 4 && node; i++) {
+    for (let i = 0; i < 8 && node; i++) {
       const cand = node.querySelector("label, legend, [class*='label'], [class*='question'], [class*='title']");
       if (cand && !cand.contains(el) && clean(cand.textContent)) return clean(cand.textContent);
       node = node.parentElement;
