@@ -68,7 +68,7 @@ test("nunca responde autorización EE.UU. con la respuesta de ubicación", () =>
 
 test("no inventa match para preguntas desconocidas", () => {
   const items = M.withDefaults(M.parseAnswers(NEW_FORMAT));
-  assert.equal(M.matchQuestion("Do you have a driver's license?", items), null);
+  assert.equal(M.matchQuestion("Do you have a car?", items), null);
   assert.equal(M.matchQuestion("Pronouns", items), null);
 });
 
@@ -84,6 +84,36 @@ test("respuestas base cubren filtros si la vacante no los trae", () => {
   const items = M.withDefaults([]);
   const m = M.matchQuestion("Are you authorized to work in the United States?", items);
   assert.match(m.item.answer, /^No\./);
+});
+
+test("detecta licencia de conducir y selecciona Yes", () => {
+  const items = M.withDefaults([]);
+  const m = M.matchQuestion("Do you have a driver's license?", items);
+  assert.equal(m.item.intent, "driver_license");
+  assert.equal(m.item.answer, "Yes");
+  assert.equal(M.pickOption(["No", "Yes"], m.item.answer), 1);
+  assert.equal(M.detectIntent("¿Tiene licencia de conducir?"), "driver_license");
+});
+
+test("detecta disponibilidad de reubicación y selecciona No", () => {
+  const items = M.withDefaults([]);
+  const m = M.matchQuestion("Are you willing to relocate?", items);
+  assert.equal(m.item.intent, "relocate");
+  assert.equal(m.item.answer, "No. I am seeking 100% remote positions from Colombia.");
+  assert.equal(M.pickOption(["Yes", "No"], m.item.answer), 1);
+  assert.equal(M.detectIntent("¿Estás dispuesto a reubicar?"), "relocate");
+});
+
+test("distingue autorización laboral local de autorización estadounidense", () => {
+  const items = M.withDefaults([]);
+  const local = M.matchQuestion("Are you legally authorized to work in Colombia?", items);
+  const residence = M.matchQuestion("Are you authorized to work in your country of residence?", items);
+  const us = M.matchQuestion("Are you legally authorized to work in the United States?", items);
+  assert.equal(local.item.intent, "local_auth");
+  assert.equal(local.item.answer, "Yes. I am legally authorized to work in Colombia.");
+  assert.equal(residence.item.intent, "local_auth");
+  assert.equal(us.item.intent, "us_auth");
+  assert.match(us.item.answer, /^No\./);
 });
 
 test("encuentra la vacante del tracker para la pestaña abierta", () => {
