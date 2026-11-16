@@ -30,6 +30,9 @@
     if (url.includes("smartrecruiters.com")) {
       return "smartrecruiters";
     }
+    if (url.includes("zohorecruit.com") || url.includes("zohorecruit.eu") || document.querySelector("lyte-input, [data-field-name], .recruit-form")) {
+      return "zohorecruit";
+    }
     return "generic";
   }
 
@@ -47,11 +50,11 @@
         element.value = value;
       }
 
-      // Disparar ciclo completo de eventos reactivos
-      element.dispatchEvent(new Event("focus", { bubbles: true }));
+      // Disparar ciclo completo de eventos reactivos (composed: true para Web Components / Shadow DOM)
+      element.dispatchEvent(new Event("focus", { bubbles: true, composed: true }));
       element.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
-      element.dispatchEvent(new Event("change", { bubbles: true }));
-      element.dispatchEvent(new Event("blur", { bubbles: true }));
+      element.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+      element.dispatchEvent(new Event("blur", { bubbles: true, composed: true }));
 
       // Estilo de confirmación visual verde esmeralda
       element.style.transition = "all 0.3s ease";
@@ -66,10 +69,40 @@
     }
   }
 
+  function getAllInputs() {
+    const list = [];
+    function scan(node) {
+      if (!node) return;
+      if (node.tagName) {
+        const tag = node.tagName.toLowerCase();
+        if (tag === "input" || tag === "textarea" || tag === "select") {
+          list.push(node);
+        }
+      }
+      if (node.shadowRoot) {
+        scan(node.shadowRoot);
+      }
+      if (node.children) {
+        for (let i = 0; i < node.children.length; i++) {
+          scan(node.children[i]);
+        }
+      }
+    }
+    scan(document.body || document.documentElement);
+    return list;
+  }
+
+  function cleanToken(str) {
+    return String(str || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  }
+
   function findFieldByHeuristics(keywords, inputTypes = ["text", "email", "tel", "url"]) {
-    const inputs = Array.from(document.querySelectorAll("input, textarea"));
+    const inputs = getAllInputs();
 
     for (const input of inputs) {
+      if (input.tagName && input.tagName.toLowerCase() === "select") {
+        continue;
+      }
       // Ignorar inputs ocultos o botones
       const type = (input.getAttribute("type") || "text").toLowerCase();
       if (type === "hidden" || type === "submit" || type === "button" || type === "checkbox" || type === "radio") {
@@ -81,6 +114,7 @@
       const placeholder = (input.placeholder || "").toLowerCase();
       const ariaLabel = (input.getAttribute("aria-label") || "").toLowerCase();
       const autocomplete = (input.getAttribute("autocomplete") || "").toLowerCase();
+      const dataFieldName = (input.closest("[data-field-name]")?.getAttribute("data-field-name") || "").toLowerCase();
 
       // Buscar texto del label asociado
       let labelText = "";
@@ -96,16 +130,37 @@
       if (!labelText && input.closest("label")) {
         labelText = (input.closest("label").textContent || input.closest("label").innerText || "").toLowerCase();
       }
+      if (!labelText) {
+        labelText = (questionText(input) || "").toLowerCase();
+      }
+
+      const idClean = cleanToken(id);
+      const nameClean = cleanToken(name);
+      const placeholderClean = cleanToken(placeholder);
+      const ariaClean = cleanToken(ariaLabel);
+      const autoClean = cleanToken(autocomplete);
+      const dataClean = cleanToken(dataFieldName);
+      const labelClean = cleanToken(labelText);
 
       for (const kw of keywords) {
         const kwLower = kw.toLowerCase();
+        const kwClean = cleanToken(kw);
         if (
           id.includes(kwLower) ||
           name.includes(kwLower) ||
           placeholder.includes(kwLower) ||
           ariaLabel.includes(kwLower) ||
           autocomplete.includes(kwLower) ||
-          labelText.includes(kwLower)
+          labelText.includes(kwLower) ||
+          (kwClean && (
+            idClean.includes(kwClean) ||
+            nameClean.includes(kwClean) ||
+            placeholderClean.includes(kwClean) ||
+            ariaClean.includes(kwClean) ||
+            autoClean.includes(kwClean) ||
+            dataClean.includes(kwClean) ||
+            labelClean.includes(kwClean)
+          ))
         ) {
           return input;
         }
@@ -141,24 +196,32 @@
         value: firstName,
         selectors: [
           "#first_name",
+          "#First_Name",
           "input[name='first_name']",
+          "input[name='First_Name']",
           "input[name='firstName']",
+          "[data-field-name='First_Name'] input",
+          "[data-field-name='first_name'] input",
           "input[data-qa='first-name']",
           "input[autocomplete='given-name']"
         ],
-        keywords: ["first name", "nombre", "primer nombre", "given name"]
+        keywords: ["first name", "firstname", "first_name", "nombre", "primer nombre", "given name"]
       },
       {
         name: "Last Name",
         value: lastName,
         selectors: [
           "#last_name",
+          "#Last_Name",
           "input[name='last_name']",
+          "input[name='Last_Name']",
           "input[name='lastName']",
+          "[data-field-name='Last_Name'] input",
+          "[data-field-name='last_name'] input",
           "input[data-qa='last-name']",
           "input[autocomplete='family-name']"
         ],
-        keywords: ["last name", "apellido", "apellidos", "family name", "surname"]
+        keywords: ["last name", "lastname", "last_name", "apellido", "apellidos", "family name", "surname"]
       },
       {
         name: "Full Name",
@@ -166,18 +229,22 @@
         selectors: [
           "input[name='name']",
           "input[name='fullName']",
+          "input[name='Full_Name']",
           "#name",
           "#applicant_name",
           "input[autocomplete='name']"
         ],
-        keywords: ["full name", "nombre completo", "your name", "candidate name"]
+        keywords: ["full name", "fullname", "nombre completo", "your name", "candidate name"]
       },
       {
         name: "Email",
         value: profile.email,
         selectors: [
           "#email",
+          "#Email",
           "input[name='email']",
+          "input[name='Email']",
+          "[data-field-name='Email'] input",
           "input[type='email']",
           "input[data-qa='email']",
           "input[autocomplete='email']"
@@ -189,22 +256,31 @@
         value: profile.phone,
         selectors: [
           "#phone",
+          "#Phone",
+          "#mobile",
+          "#Mobile",
           "input[name='phone']",
+          "input[name='Phone']",
+          "input[name='mobile']",
+          "input[name='Mobile']",
           "input[name='phoneNumber']",
+          "[data-field-name='Phone'] input",
+          "[data-field-name='Mobile'] input",
           "input[type='tel']",
           "input[data-qa='phone']",
           "input[autocomplete='tel']"
         ],
-        keywords: ["phone", "teléfono", "celular", "mobile", "telephone"]
+        keywords: ["phone", "mobile", "celular", "teléfono", "telephone"]
       },
       {
         name: "LinkedIn",
         value: profile.linkedin,
         selectors: [
           "input[name='urls[LinkedIn]']",
-          "input[name*='linkedin']",
-          "input[id*='linkedin']",
-          "input[placeholder*='linkedin.com']"
+          "input[name*='linkedin' i]",
+          "input[id*='linkedin' i]",
+          "[data-field-name*='LinkedIn' i] input",
+          "input[placeholder*='linkedin.com' i]"
         ],
         keywords: ["linkedin", "perfil linkedin"]
       },
@@ -213,9 +289,10 @@
         value: profile.github,
         selectors: [
           "input[name='urls[GitHub]']",
-          "input[name*='github']",
-          "input[id*='github']",
-          "input[placeholder*='github.com']"
+          "input[name*='github' i]",
+          "input[id*='github' i]",
+          "[data-field-name*='GitHub' i] input",
+          "input[placeholder*='github.com' i]"
         ],
         keywords: ["github", "repositorio github"]
       },
@@ -225,10 +302,11 @@
         selectors: [
           "input[name='urls[Portfolio]']",
           "input[name='urls[Website]']",
-          "input[name*='portfolio']",
-          "input[name*='website']",
-          "input[id*='website']",
-          "input[id*='portfolio']"
+          "input[name*='portfolio' i]",
+          "input[name*='website' i]",
+          "input[id*='website' i]",
+          "input[id*='portfolio' i]",
+          "[data-field-name*='Website' i] input"
         ],
         keywords: ["portfolio", "portafolio", "website", "sitio web", "personal site"]
       },
@@ -238,11 +316,15 @@
         selectors: [
           "#location",
           "input[name='location']",
-          "input[name*='address']",
-          "input[id*='location']",
-          "input[id*='address']"
+          "input[name='City']",
+          "input[name='Country']",
+          "input[name*='address' i]",
+          "input[id*='location' i]",
+          "input[id*='city' i]",
+          "[data-field-name='City'] input",
+          "[data-field-name='Country'] input"
         ],
-        keywords: ["location", "ubicación", "ciudad", "city", "address", "residencia"]
+        keywords: ["location", "ubicación", "ciudad", "city", "country", "address", "residencia"]
       },
       {
         name: "Cover Letter / Comments",
@@ -265,9 +347,16 @@
 
       // 1. Probar selectores específicos
       for (const sel of def.selectors) {
-        targetEl = document.querySelector(sel);
-        if (targetEl && targetEl.offsetParent !== null) {
-          break; // Debe ser visible
+        let el = document.querySelector(sel);
+        if (el) {
+          if (el.tagName.toLowerCase() !== "input" && el.tagName.toLowerCase() !== "textarea") {
+            const inner = el.querySelector("input, textarea") || (el.shadowRoot && el.shadowRoot.querySelector("input, textarea"));
+            if (inner) el = inner;
+          }
+          if (isVisible(el)) {
+            targetEl = el;
+            break;
+          }
         }
       }
 
@@ -338,6 +427,13 @@
     if (fieldset) {
       const legend = fieldset.querySelector("legend");
       if (legend && clean(legend.textContent)) return clean(legend.textContent);
+    }
+    const dataField = el.closest("[data-field-name]");
+    if (dataField) {
+      const l = dataField.querySelector("label, .field-label, [class*='Label'], [class*='label']");
+      if (l && clean(l.textContent)) return clean(l.textContent);
+      const attr = dataField.getAttribute("data-field-name");
+      if (attr) return clean(attr.replace(/_/g, " "));
     }
     let node = el.parentElement;
     for (let i = 0; i < 4 && node; i++) {
@@ -430,7 +526,7 @@
     const items = M.withDefaults(M.parseAnswers(raw), extras);
     const result = { filled: [], pending: [], review: [], unmatched: [] };
 
-    const fields = Array.from(document.querySelectorAll("input, textarea, select")).filter((el) => {
+    const fields = getAllInputs().filter((el) => {
       if (!isVisible(el) || el.disabled || el.readOnly) return false;
       const type = (el.getAttribute("type") || "text").toLowerCase();
       return !["hidden", "submit", "button", "checkbox", "radio", "file", "search", "password"].includes(type);
