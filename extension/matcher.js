@@ -198,8 +198,6 @@
     ["Where are you based?", "Cali, Colombia (UTC-5)."],
     ["Are you legally authorized to work in the United States?", "No. I'm based in Colombia and would work remotely from Colombia."],
     ["Are you legally authorized to work in Colombia?", "Yes. I am legally authorized to work in Colombia."],
-    ["Do you have a driver's license?", "Yes"],
-    ["Are you willing to relocate?", "No. I am seeking 100% remote positions from Colombia."],
     ["Will you require visa sponsorship?", "No. I'm applying to work remotely from Colombia, so I wouldn't need a US work visa for this role."],
     [
       "How many years of experience do you have working with Python?",
