@@ -108,12 +108,20 @@ test("distingue autorización laboral local de autorización estadounidense", ()
   const items = M.withDefaults([]);
   const local = M.matchQuestion("Are you legally authorized to work in Colombia?", items);
   const residence = M.matchQuestion("Are you authorized to work in your country of residence?", items);
+  const workAuthCol = M.matchQuestion("Do you have work authorization in Colombia?", items);
+  const workAuthRes = M.matchQuestion("Do you have work authorization in your country of residence?", items);
   const us = M.matchQuestion("Are you legally authorized to work in the United States?", items);
+  const usWorkAuth = M.matchQuestion("Do you have work authorization in the United States?", items);
+
   assert.equal(local.item.intent, "local_auth");
   assert.equal(local.item.answer, "Yes. I am legally authorized to work in Colombia.");
   assert.equal(residence.item.intent, "local_auth");
+  assert.equal(workAuthCol.item.intent, "local_auth");
+  assert.equal(workAuthRes.item.intent, "local_auth");
   assert.equal(us.item.intent, "us_auth");
+  assert.equal(usWorkAuth.item.intent, "us_auth");
   assert.match(us.item.answer, /^No\./);
+  assert.match(usWorkAuth.item.answer, /^No\./);
 });
 
 test("encuentra la vacante del tracker para la pestaña abierta", () => {

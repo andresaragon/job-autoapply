@@ -18,8 +18,8 @@
   // (minúsculas, sin tildes). El orden importa: la primera que coincide gana.
   const INTENTS = [
     { id: "sponsorship", re: /sponsor|h-?1b|visa status|visa sponsorship|patrocinio/ },
+    { id: "local_auth", re: /(authori[sz]ed|eligible|legally|work authori[sz]ation).*(country of residence|colombia)|autorizad[oa].*(colombia|pais de residencia)/ },
     { id: "us_auth", re: /(authori[sz]ed|eligible|legally).*(work).*(united states|u\.?s\.?a?\b|us\b)|work authori[sz]ation|autorizad[oa].*(trabajar|laborar)/ },
-    { id: "local_auth", re: /authori[sz]ed.*(country of residence|colombia)|autorizad[oa].*(colombia|pais de residencia)/ },
     { id: "driver_license", re: /driver('?s)? license|licencia de conducir/ },
     { id: "relocate", re: /willing to relocate|relocation|dispuesto a reubicar/ },
     { id: "based", re: /where are you (based|located)|current location|country of residence|where do you (live|reside)|en que (pais|ciudad) (vives|resides)|ubicacion|^location$|^(location|city|country)\b/ },
