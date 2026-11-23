@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
 
-const PENDING_ESTADOS = ["lista_para_revision", "queued", "pending", "borrador"];
+// Estados válidos para despacho según el esquema canónico (supabase/schema.sql)
+const PENDING_ESTADOS = ["lista_para_revision", "borrador"] as const;
 
 export async function GET(req: NextRequest) {
   try {
@@ -25,21 +26,18 @@ export async function GET(req: NextRequest) {
 
     // Reintento atómico ante colisión concurrente (máximo 2 intentos)
     for (let attempt = 0; attempt < 2; attempt++) {
-      let candidate: Record<string, unknown> | null = null;
-      let statusCol = "estado";
-
       // 1. Buscar el registro más antiguo en estado pendiente
-      const { data: estadoRows, error: estadoError } = await supabase
+      const { data: rows, error: selectError } = await supabase
         .from("applications")
         .select("id, estado, created_at")
-        .in("estado", PENDING_ESTADOS)
+        .in("estado", [...PENDING_ESTADOS])
         .order("created_at", { ascending: true })
         .limit(1);
 
-      if (estadoError) {
+      if (selectError) {
         console.error(
           "[GET /api/worker/next] Error de base de datos al consultar postulaciones:",
-          estadoError.message
+          selectError.message
         );
         return NextResponse.json(
           { error: "Error interno del servidor" },
@@ -47,49 +45,20 @@ export async function GET(req: NextRequest) {
         );
       }
 
-      if (estadoRows && estadoRows.length > 0) {
-        candidate = estadoRows[0] as Record<string, unknown>;
-        statusCol = "estado";
-      } else {
-        // Fallback a columna 'status' en esquemas alternos
-        const { data: statusRows, error: statusError } = await supabase
-          .from("applications")
-          .select("id, status, created_at")
-          .in("status", ["queued", "pending", "lista_para_revision"])
-          .order("created_at", { ascending: true })
-          .limit(1);
-
-        if (statusError) {
-          console.error(
-            "[GET /api/worker/next] Error de base de datos al consultar postulaciones:",
-            statusError.message
-          );
-          return NextResponse.json(
-            { error: "Error interno del servidor" },
-            { status: 500 }
-          );
-        }
-
-        if (statusRows && statusRows.length > 0) {
-          candidate = statusRows[0] as Record<string, unknown>;
-          statusCol = "status";
-        }
-      }
-
-      // Si no hay candidatos pendientes en la cola
-      if (!candidate || !candidate.id) {
+      if (!rows || rows.length === 0) {
         return new NextResponse(null, { status: 204 });
       }
 
+      const candidate = rows[0] as { id: string; estado: string };
+
       // 2. Bloqueo optimista atómico con condición sobre el estado previo
-      const currentStatus = candidate[statusCol] as string;
-      const nextStatus = statusCol === "estado" ? "en_proceso" : "processing";
+      const currentStatus = candidate.estado;
 
       const { data: updated, error: updateError } = await supabase
         .from("applications")
-        .update({ [statusCol]: nextStatus })
+        .update({ estado: "en_proceso" })
         .eq("id", candidate.id)
-        .eq(statusCol, currentStatus)
+        .eq("estado", currentStatus)
         .select("id")
         .single();
 
@@ -112,6 +81,10 @@ export async function GET(req: NextRequest) {
           { status: 500 }
         );
       }
+
+      console.warn(
+        `[GET /api/worker/next] Colisión concurrente detectada en intento ${attempt + 1} para postulación ${candidate.id}. Reintentando...`
+      );
     }
 
     // Si ambos intentos colisionaron con otros workers

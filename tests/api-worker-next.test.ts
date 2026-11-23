@@ -2,19 +2,39 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeDb, type FakeDb } from "./helpers/fakeSupabase";
 import { makeReq } from "./helpers/mockServer";
 
-const h = vi.hoisted(() => ({ db: null as unknown as FakeDb }));
+const h = vi.hoisted(() => ({
+  db: null as unknown as FakeDb,
+  onBeforeUpdate: null as ((table: string, payload: unknown) => void) | null,
+}));
+
+function wrapClient(client: any) {
+  const origFrom = client.from.bind(client);
+  client.from = (table: string) => {
+    const q = origFrom(table);
+    const origUpdate = q.update.bind(q);
+    q.update = (payload: any) => {
+      if (h.onBeforeUpdate) {
+        h.onBeforeUpdate(table, payload);
+      }
+      return origUpdate(payload);
+    };
+    return q;
+  };
+  return client;
+}
 
 vi.mock("@/lib/supabase/server", async () => {
   const m = await import("./helpers/fakeSupabase");
   return {
-    createClient: async () => m.fakeClient(h.db),
-    createServiceClient: () => m.fakeClient(h.db),
+    createClient: async () => wrapClient(m.fakeClient(h.db)),
+    createServiceClient: () => wrapClient(m.fakeClient(h.db)),
   };
 });
 
 import { GET } from "@/app/api/worker/next/route";
 
 beforeEach(() => {
+  h.onBeforeUpdate = null;
   h.db = createFakeDb(
     {
       applications: [],
@@ -121,15 +141,15 @@ describe("GET /api/worker/next", () => {
     expect(untouchedRow?.estado).toBe("lista_para_revision");
   });
 
-  it("soporta esquemas con columna 'status: queued' actualizando a 'processing'", async () => {
+  it("soporta despacho de postulaciones en estado 'borrador' hacia 'en_proceso'", async () => {
     vi.stubEnv("NODE_ENV", "test");
     vi.stubEnv("WORKER_SECRET", "local-worker");
 
     h.db = createFakeDb({
       applications: [
         {
-          id: "app-queued",
-          status: "queued",
+          id: "app-borrador",
+          estado: "borrador",
           created_at: "2026-11-21T08:00:00Z",
         },
       ],
@@ -143,12 +163,12 @@ describe("GET /api/worker/next", () => {
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toEqual({ application_id: "app-queued" });
+    expect(body).toEqual({ application_id: "app-borrador" });
 
     const updatedRow = h.db.tables.applications.find(
-      (a) => a.id === "app-queued"
+      (a) => a.id === "app-borrador"
     );
-    expect(updatedRow?.status).toBe("processing");
+    expect(updatedRow?.estado).toBe("en_proceso");
   });
 
   it("maneja errores de consulta en base de datos retornando 500 sin exponer credenciales", async () => {
@@ -169,7 +189,7 @@ describe("GET /api/worker/next", () => {
     expect(body).toEqual({ error: "Error interno del servidor" });
   });
 
-  it("reintenta y despacha la siguiente postulación si ocurre colisión concurrente", async () => {
+  it("reintenta y despacha la siguiente postulación si ocurre colisión concurrente real", async () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("WORKER_SECRET", "token-ok");
 
@@ -177,24 +197,29 @@ describe("GET /api/worker/next", () => {
       applications: [
         {
           id: "app-colisionada",
-          estado: "borrador",
+          estado: "lista_para_revision",
           created_at: "2026-11-20T08:00:00Z",
         },
         {
           id: "app-siguiente",
-          estado: "borrador",
+          estado: "lista_para_revision",
           created_at: "2026-11-20T08:05:00Z",
         },
       ],
     });
 
-    // Simular que justo antes del update, otro worker cambió el estado de app-colisionada a en_proceso
-    // Para simularlo, interceptamos la tabla en memoria tras la primera lectura
     let updateAttempts = 0;
-    const originalApplications = h.db.tables.applications;
-
-    // Cambiamos el estado de app-colisionada antes del update
-    h.db.tables.applications[0].estado = "en_proceso";
+    // Interceptar el UPDATE para simular una carrera concurrente auténtica:
+    // En el intento 1, después del SELECT (que seleccionó app-colisionada) pero antes
+    // de aplicar el UPDATE condicional, otro worker gana el lock y cambia el estado a 'en_proceso'.
+    h.onBeforeUpdate = (table) => {
+      if (table === "applications") {
+        updateAttempts++;
+        if (updateAttempts === 1) {
+          h.db.tables.applications[0].estado = "en_proceso";
+        }
+      }
+    };
 
     const res = await GET(
       makeReq("/api/worker/next", {
@@ -202,10 +227,13 @@ describe("GET /api/worker/next", () => {
       })
     );
 
+    // Debe haber ejecutado exactamente 2 intentos de actualización (intento 1 colisionó, intento 2 ganó)
+    expect(updateAttempts).toBe(2);
     expect(res.status).toBe(200);
     const body = await res.json();
     // Debe haber tomado app-siguiente
     expect(body).toEqual({ application_id: "app-siguiente" });
+    expect(h.db.tables.applications[0].estado).toBe("en_proceso");
     expect(h.db.tables.applications[1].estado).toBe("en_proceso");
   });
 });
