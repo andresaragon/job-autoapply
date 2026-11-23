@@ -110,6 +110,46 @@ describe("n8n Workflow — Job Scout Daily con Gemini Search Grounding", () => {
     expect(supabaseUrlRegex.test(rawReadme)).toBe(false);
   });
 
+  it("envía la clave de Gemini por header x-goog-api-key y no por query param", () => {
+    const geminiNodes = workflow.nodes.filter(
+      (n: { name: string }) =>
+        n.name.includes("Gemini · Búsqueda") || n.name.includes("Gemini · Extracción")
+    );
+    expect(geminiNodes.length).toBe(2);
+
+    for (const node of geminiNodes) {
+      expect(node.parameters.url).not.toContain("?key=");
+      expect(node.parameters.url).not.toContain("GEMINI_API_KEY");
+      const headers = node.parameters.headerParameters?.parameters || [];
+      const keyHeader = headers.find(
+        (h: { name: string; value: string }) => h.name === "x-goog-api-key"
+      );
+      expect(keyHeader).toBeDefined();
+      expect(keyHeader.value).toContain("$env.GEMINI_API_KEY");
+    }
+  });
+
+  it("configura validación HTTP con fullResponse activo y sin seguir redirecciones (anti-SSRF)", () => {
+    const httpNode = workflow.nodes.find(
+      (n: { name: string }) => n.name === "HTTP · Validar Enlace ATS Activo"
+    );
+    expect(httpNode).toBeDefined();
+    expect(httpNode.parameters.options?.followRedirects).toBe(false);
+    expect(
+      httpNode.parameters.options?.response?.response?.fullResponse
+    ).toBe(true);
+  });
+
+  it("evalúa estrictamente statusCode 200 sin fallbacks permisivos", () => {
+    const ifNode = workflow.nodes.find(
+      (n: { name: string }) => n.name === "IF · ¿Enlace Activo HTTP 200?"
+    );
+    expect(ifNode).toBeDefined();
+    const cond = ifNode.parameters.conditions.number[0];
+    expect(cond.value1).toBe("={{ $json.statusCode }}");
+    expect(cond.value2).toBe(200);
+  });
+
   describe("Lógica de Normalización y Whitelist ATS (Nodo Code)", () => {
     const codeNode = workflow.nodes.find(
       (n: { name: string }) => n.name === "Code · Normalización y Whitelist ATS"
@@ -176,7 +216,7 @@ describe("n8n Workflow — Job Scout Daily con Gemini Search Grounding", () => {
           titulo: "Database Performance Engineer",
           empresa: "Ashby Client",
           url: "https://jobs.ashbyhq.com/ashbyclient/5544-abc",
-          remoto: false,
+          remoto: true,
           ubicacion: "LATAM",
           descripcion: "Optimizacion de queries",
         },
@@ -192,12 +232,21 @@ describe("n8n Workflow — Job Scout Daily con Gemini Search Grounding", () => {
           url: "https://fake-greenhouse.io.attacker.com/jobs/1",
           remoto: true,
         },
+        {
+          titulo: "Oferta Presencial en ATS Autorizado",
+          empresa: "Office Only",
+          url: "https://jobs.lever.co/office/9999",
+          remoto: false,
+          ubicacion: "Bogotá (Presencial)",
+        },
       ];
 
       const results = runCodeNode(JSON.stringify(mockJobs));
 
-      // Solo deben pasar las 3 de ATS autorizados
+      // Solo deben pasar las 3 de ATS autorizados que sean 100% remotas
       expect(results.length).toBe(3);
+      expect(results.every((r) => r.json.remoto === true)).toBe(true);
+      expect(results.find((r) => r.json.empresa === "Office Only")).toBeUndefined();
 
       // 1. Greenhouse: query params y hash eliminados, tipo_ats correcto
       const gh = results.find((r) => r.json.empresa === "Database Corp")?.json;
@@ -220,7 +269,7 @@ describe("n8n Workflow — Job Scout Daily con Gemini Search Grounding", () => {
       expect(ashby).toBeDefined();
       expect(ashby?.url).toBe("https://jobs.ashbyhq.com/ashbyclient/5544-abc");
       expect(ashby?.tipo_ats).toBe("ashby");
-      expect(ashby?.remoto).toBe(false);
+      expect(ashby?.remoto).toBe(true);
     });
 
     it("maneja de forma segura JSON corrupto, respuestas nulas o vacías sin arrojar error", () => {

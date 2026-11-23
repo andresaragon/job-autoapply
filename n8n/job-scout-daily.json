@@ -24,13 +24,17 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={{ $env.GEMINI_API_KEY }}",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
             {
               "name": "Content-Type",
               "value": "application/json"
+            },
+            {
+              "name": "x-goog-api-key",
+              "value": "={{ $env.GEMINI_API_KEY }}"
             }
           ]
         },
@@ -53,13 +57,17 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={{ $env.GEMINI_API_KEY }}",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
             {
               "name": "Content-Type",
               "value": "application/json"
+            },
+            {
+              "name": "x-goog-api-key",
+              "value": "={{ $env.GEMINI_API_KEY }}"
             }
           ]
         },
@@ -81,7 +89,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const rawText = $input.first().json.candidates?.[0]?.content?.parts?.[0]?.text;\nlet items = [];\ntry {\n  items = typeof rawText === 'string' ? JSON.parse(rawText) : (Array.isArray(rawText) ? rawText : []);\n  if (!Array.isArray(items)) {\n    items = items.jobs || items.vacantes || items.offers || [];\n  }\n} catch (e) {\n  items = [];\n}\n\nconst ALLOWED_DOMAINS = ['greenhouse.io', 'lever.co', 'ashbyhq.com'];\n\nconst validJobs = [];\nfor (const job of items) {\n  if (!job || !job.url || typeof job.url !== 'string') continue;\n\n  try {\n    const parsedUrl = new URL(job.url);\n    const hostname = parsedUrl.hostname.toLowerCase();\n    const isAllowed = ALLOWED_DOMAINS.some(d => hostname === d || hostname.endsWith('.' + d));\n    if (!isAllowed) continue;\n\n    parsedUrl.search = '';\n    parsedUrl.hash = '';\n    const cleanUrl = parsedUrl.toString();\n\n    let tipoAts = null;\n    if (hostname.includes('greenhouse.io')) tipoAts = 'greenhouse';\n    else if (hostname.includes('lever.co')) tipoAts = 'lever';\n    else if (hostname.includes('ashbyhq.com')) tipoAts = 'ashby';\n\n    validJobs.push({\n      json: {\n        fuente: 'gemini_scout',\n        titulo: String(job.titulo || 'Untitled').trim(),\n        empresa: String(job.empresa || 'Unknown').trim(),\n        url: cleanUrl,\n        tipo_ats: tipoAts,\n        remoto: Boolean(job.remoto ?? true),\n        ubicacion: job.ubicacion ? String(job.ubicacion).trim() : 'Remoto',\n        descripcion: job.descripcion ? String(job.descripcion).trim() : null,\n        fecha_publicacion: new Date().toISOString()\n      }\n    });\n  } catch (urlErr) {\n    // URL inválida, omitir\n  }\n}\n\nreturn validJobs;"
+        "jsCode": "const rawText = $input.first().json.candidates?.[0]?.content?.parts?.[0]?.text;\nlet items = [];\ntry {\n  items = typeof rawText === 'string' ? JSON.parse(rawText) : (Array.isArray(rawText) ? rawText : []);\n  if (!Array.isArray(items)) {\n    items = items.jobs || items.vacantes || items.offers || [];\n  }\n} catch (e) {\n  items = [];\n}\n\nconst ALLOWED_DOMAINS = ['greenhouse.io', 'lever.co', 'ashbyhq.com'];\n\nconst validJobs = [];\nfor (const job of items) {\n  if (!job || !job.url || typeof job.url !== 'string') continue;\n  if (job.remoto === false) continue;\n\n  try {\n    const parsedUrl = new URL(job.url);\n    const hostname = parsedUrl.hostname.toLowerCase();\n    const isAllowed = ALLOWED_DOMAINS.some(d => hostname === d || hostname.endsWith('.' + d));\n    if (!isAllowed) continue;\n\n    parsedUrl.search = '';\n    parsedUrl.hash = '';\n    const cleanUrl = parsedUrl.toString();\n\n    let tipoAts = null;\n    if (hostname.includes('greenhouse.io')) tipoAts = 'greenhouse';\n    else if (hostname.includes('lever.co')) tipoAts = 'lever';\n    else if (hostname.includes('ashbyhq.com')) tipoAts = 'ashby';\n\n    validJobs.push({\n      json: {\n        fuente: 'gemini_scout',\n        titulo: String(job.titulo || 'Untitled').trim(),\n        empresa: String(job.empresa || 'Unknown').trim(),\n        url: cleanUrl,\n        tipo_ats: tipoAts,\n        remoto: true,\n        ubicacion: job.ubicacion ? String(job.ubicacion).trim() : 'Remoto',\n        descripcion: job.descripcion ? String(job.descripcion).trim() : null,\n        fecha_publicacion: new Date().toISOString()\n      }\n    });\n  } catch (urlErr) {\n    // URL inválida, omitir\n  }\n}\n\nreturn validJobs;"
       },
       "id": "scout-04-code-normalize",
       "name": "Code · Normalización y Whitelist ATS",
@@ -97,8 +105,13 @@
         "method": "GET",
         "url": "={{ $json.url }}",
         "options": {
-          "followRedirects": true,
-          "neverError": true,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "followRedirects": false,
           "timeout": 10000
         }
       },
@@ -116,7 +129,7 @@
         "conditions": {
           "number": [
             {
-              "value1": "={{ $response.statusCode || $json.statusCode || 200 }}",
+              "value1": "={{ $json.statusCode }}",
               "operation": "equal",
               "value2": 200
             }

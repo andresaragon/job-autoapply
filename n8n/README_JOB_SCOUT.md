@@ -24,7 +24,17 @@ flowchart TD
 
 ---
 
-## 🔑 Variables de Entorno Requeridas en n8n
+## 🛡️ Guardrails y Blindaje Operativo
+
+1. **Protección de API Key en Headers:**
+   - La clave de Gemini no se envía como parámetro de URL (`?key=...`), sino en el header `x-goog-api-key: {{ $env.GEMINI_API_KEY }}`. Esto evita que la credencial quede expuesta en registros de ejecución o URLs guardadas en n8n.
+2. **Mitigación de SSRF (Sin Redirecciones Arbitrarias):**
+   - El nodo de validación HTTP tiene `followRedirects: false`. Solo valida respuestas directas de los endpoints canónicos de los ATS autorizados (`greenhouse.io`, `lever.co`, `ashbyhq.com`), previniendo ataques de Server-Side Request Forgery.
+3. **Filtro Estricto de Código HTTP 200:**
+   - El nodo HTTP utiliza `fullResponse: true` y la compuerta IF evalúa directamente `$json.statusCode === 200` sin fallbacks permisivos. Cualquier código 404, 410 o error de red descarta la vacante inmediatamente.
+4. **Filtro Exclusivo 100% Remoto:**
+   - El nodo de código descarta proactivamente cualquier vacante donde `remoto === false`, asegurando que solo se postule a vacantes remotas conformes con la estrategia de búsqueda de Santiago.
+
 
 El workflow está 100% parametrizado mediante variables de entorno del sistema (`$env.*`). **Ningún secreto o URL sensible está hardcodeado en el JSON.**
 
