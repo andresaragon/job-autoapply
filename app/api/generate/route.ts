@@ -1,28 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { anthropic, DEFAULT_ANTHROPIC_MODEL } from "@/lib/anthropic";
-import { generateWithGemini } from "@/lib/gemini";
+import {
+  DEFAULT_GEMINI_MODEL,
+  generateWithGemini,
+  parseGeneratedContent,
+} from "@/lib/gemini";
 import { generateWithOllama, isOllamaAvailable } from "@/lib/ollama";
 import type { GenerateContentRequest, GenerateContentResponse } from "@/lib/types";
-
-function parseGeneratedContent(rawText: string): { cv: string; carta: string } | null {
-  const cvMatch = rawText.match(/###\s*CV_ADAPTADO\s*\n*([\s\S]*?)(?=###\s*CARTA_PRESENTACION|$)/i);
-  const cartaMatch = rawText.match(/###\s*CARTA_PRESENTACION\s*\n*([\s\S]*?)$/i);
-
-  const cv = cvMatch ? cvMatch[1].trim() : "";
-  const carta = cartaMatch ? cartaMatch[1].trim() : "";
-
-  if (!cv && !carta) {
-    return null;
-  }
-
-  return { cv, carta };
-}
 
 // POST /api/generate
 // Genera CV adaptado y carta de presentación con IA Híbrida:
 // Ollama Local (RTX 4060) | Claude Sonnet 5.5 | Google Gemini.
+// Cascada unificada y validación estructurada con Zod conforme a la SPEC v3.
 export async function POST(req: NextRequest) {
+  const overallStart = Date.now();
+  const CASCADE_TIMEOUT_MS = 120000; // Presupuesto global de 120 segundos
+
   try {
     let body: GenerateContentRequest;
     try {
@@ -74,7 +68,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "No autenticado" }, { status: 401 });
     }
 
-    // Obtener CV base
+    // Obtener CV base (columna contenido_base)
     const { data: resume, error: resumeError } = await serviceClient
       .from("resumes")
       .select("contenido_base")
@@ -89,8 +83,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Reserva atómica de 1 crédito ANTES de invocar la IA (RPC `reserve_credit`: un único
-    // UPDATE condicional en SQL, sin ventana TOCTOU entre leer y escribir el saldo).
+    // Reserva atómica de 1 crédito ANTES de invocar la IA (RPC `reserve_credit`)
     const { data: remaining, error: reserveError } = await serviceClient.rpc("reserve_credit", {
       p_user_id: effectiveUserId,
     });
@@ -116,7 +109,6 @@ export async function POST(req: NextRequest) {
     }
 
     // A partir de aquí hay un crédito reservado: cualquier salida sin éxito debe reembolsarlo.
-    // El reembolso es relativo (+1), nunca restaura un saldo leído antes.
     let creditReserved = true;
     const refundCredit = async () => {
       if (!creditReserved) return;
@@ -142,9 +134,7 @@ export async function POST(req: NextRequest) {
           .single();
 
         if (jobError || !job) {
-          // Reembolso del crédito si la vacante no existe
           await refundCredit();
-
           return NextResponse.json(
             { error: "Vacante especificada no encontrada" },
             { status: 404 }
@@ -156,29 +146,32 @@ export async function POST(req: NextRequest) {
         titulo = job.titulo;
       }
 
-      const prompt = `Eres un asistente experto en redacción de currículums y cartas de presentación profesionales.
+      // Prefijo invariante primero (para optimizar caching implícito en modelos compatibles)
+      const invariantPrefix = `Eres un asistente experto en redacción de currículums y cartas de presentación profesionales.
 
-  CV base del candidato (no inventes experiencia, títulos ni habilidades que no estén aquí):
-  """
-  ${resume.contenido_base}
-  """
+Genera:
+1. Una versión adaptada del CV que reordene y reescriba los puntos de experiencia ya existentes para resaltar lo más relevante para esta oferta específica. No agregues logros, tecnologías ni responsabilidades que no estén en el CV base.
+2. Una carta de presentación corta (máximo 200 palabras), específica para esta empresa y este puesto, evitando frases genéricas de relleno.
 
-  Oferta de empleo${titulo ? ` (${titulo} en ${empresa})` : ""}:
-  """
-  ${jobDescription}
-  """
+Responde exactamente en este formato, sin texto adicional antes o después:
 
-  Genera:
-  1. Una versión adaptada del CV que reordene y reescriba los puntos de experiencia ya existentes para resaltar lo más relevante para esta oferta específica. No agregues logros, tecnologías ni responsabilidades que no estén en el CV base.
-  2. Una carta de presentación corta (máximo 200 palabras), específica para esta empresa y este puesto, evitando frases genéricas de relleno.
+### CV_ADAPTADO
+<cv adaptado aquí>
 
-  Responde exactamente en este formato, sin texto adicional antes o después:
+### CARTA_PRESENTACION
+<carta aquí>`;
 
-  ### CV_ADAPTADO
-  <cv adaptado aquí>
+      const dynamicContext = `CV base del candidato (no inventes experiencia, títulos ni habilidades que no estén aquí):
+"""
+${resume.contenido_base}
+"""
 
-  ### CARTA_PRESENTACION
-  <carta aquí>`;
+Oferta de empleo${titulo ? ` (${titulo} en ${empresa})` : ""}:
+"""
+${jobDescription}
+"""`;
+
+      const prompt = `${invariantPrefix}\n\n${dynamicContext}`;
 
       let generatedText = "";
       let providerUsed: "ollama" | "anthropic" | "gemini" = "ollama";
@@ -196,10 +189,15 @@ export async function POST(req: NextRequest) {
           if (ollamaUp) {
             console.info("[API Generate] Invocando modelo local Ollama (RTX 4060)...");
             const ollamaRes = await generateWithOllama(prompt);
-            generatedText = ollamaRes.text;
-            inputTokens = ollamaRes.inputTokens;
-            outputTokens = ollamaRes.outputTokens;
-            providerUsed = "ollama";
+            const parsed = parseGeneratedContent(ollamaRes.text);
+            if (parsed) {
+              generatedText = ollamaRes.text;
+              inputTokens = ollamaRes.inputTokens;
+              outputTokens = ollamaRes.outputTokens;
+              providerUsed = "ollama";
+            } else {
+              providerErrors.ollama = "Ollama devolvió un formato inválido que no supera el esquema";
+            }
           } else {
             providerErrors.ollama = "Servidor Ollama no disponible o modelo no descargado";
           }
@@ -209,23 +207,31 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      // 2. Intento con Anthropic Claude (si Ollama no se usó o falló, o si se solicitó explícitamente)
+      // 2. Intento con Anthropic Claude si Ollama no generó salida válida y está en modo auto o anthropic
       if (!generatedText && (preferredProvider === "anthropic" || preferredProvider === "auto" || preferredProvider === "ollama")) {
         const hasAnthropicKey = Boolean(process.env.ANTHROPIC_API_KEY);
         if (hasAnthropicKey) {
           try {
-            console.info("[API Generate] Invocando Claude Sonnet 5.5...");
+            console.info("[API Generate] Invocando Claude Sonnet...");
             const message = await anthropic.messages.create({
               model: DEFAULT_ANTHROPIC_MODEL,
               max_tokens: 2500,
+              temperature: 0.3,
               messages: [{ role: "user", content: prompt }],
             });
 
             const textBlock = message.content.find((block) => block.type === "text");
-            generatedText = textBlock && "text" in textBlock ? textBlock.text : "";
-            inputTokens = message.usage?.input_tokens ?? null;
-            outputTokens = message.usage?.output_tokens ?? null;
-            providerUsed = "anthropic";
+            const rawText = textBlock && "text" in textBlock ? textBlock.text : "";
+            const parsed = parseGeneratedContent(rawText);
+
+            if (parsed) {
+              generatedText = rawText;
+              inputTokens = message.usage?.input_tokens ?? null;
+              outputTokens = message.usage?.output_tokens ?? null;
+              providerUsed = "anthropic";
+            } else {
+              providerErrors.anthropic = "Claude devolvió un formato inválido que no supera el esquema";
+            }
           } catch (anthropicErr) {
             providerErrors.anthropic = anthropicErr instanceof Error ? anthropicErr.message : String(anthropicErr);
             console.warn("[API Generate] Falló Anthropic:", providerErrors.anthropic);
@@ -235,22 +241,31 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      // 3. Intento con Google Gemini (Respaldo en la nube)
+      // 3. Intento con Google Gemini (Respaldo en la nube y fallback)
       if (!generatedText) {
         try {
           console.info("[API Generate] Invocando Google Gemini...");
-          const geminiResult = await generateWithGemini(prompt);
-          generatedText = geminiResult.text;
-          inputTokens = geminiResult.inputTokens;
-          outputTokens = geminiResult.outputTokens;
-          providerUsed = "gemini";
+          const remainingBudget = Math.max(10000, CASCADE_TIMEOUT_MS - (Date.now() - overallStart));
+          const geminiResult = await generateWithGemini(prompt, DEFAULT_GEMINI_MODEL, {
+            timeoutMs: Math.min(35000, remainingBudget),
+          });
+
+          const parsed = parseGeneratedContent(geminiResult.text);
+          if (parsed) {
+            generatedText = geminiResult.text;
+            inputTokens = geminiResult.inputTokens;
+            outputTokens = geminiResult.outputTokens;
+            providerUsed = "gemini";
+          } else {
+            providerErrors.gemini = "Gemini devolvió un formato inválido que no supera el esquema";
+          }
         } catch (geminiErr) {
           providerErrors.gemini = geminiErr instanceof Error ? geminiErr.message : String(geminiErr);
           console.error("[API Generate] Falló Google Gemini:", providerErrors.gemini);
         }
       }
 
-      // Si ningún proveedor pudo generar la respuesta, reembolsar y retornar error
+      // Si ningún proveedor pudo generar la respuesta válida, reembolsar y retornar error 502
       if (!generatedText) {
         await refundCredit();
 
@@ -263,7 +278,7 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // Validar y parsear estructura de salida
+      // Parsear y verificar estructura
       const parsed = parseGeneratedContent(generatedText);
       if (!parsed || !parsed.cv) {
         await refundCredit();
@@ -274,17 +289,22 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // Registro en tabla de auditoría ai_generations
+      // Registro en tabla de auditoría ai_generations con telemetría de latencia
+      const latencyMs = Date.now() - overallStart;
       try {
-        await serviceClient.from("ai_generations").insert({
+        const { error: auditError } = await serviceClient.from("ai_generations").insert({
           user_id: effectiveUserId,
           tipo: "cv",
           proveedor: providerUsed,
           tokens_entrada: inputTokens,
           tokens_salida: outputTokens,
+          latencia_ms: latencyMs,
         });
+        if (auditError) {
+          console.error("[API Generate] Error al registrar auditoría:", auditError.message);
+        }
       } catch (auditError) {
-        console.error("[API Generate] Error al registrar auditoría:", auditError);
+        console.error("[API Generate] Error no bloqueante al registrar auditoría:", auditError);
       }
 
       const result: GenerateContentResponse = {

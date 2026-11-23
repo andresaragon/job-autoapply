@@ -21,7 +21,13 @@ vi.mock("@/lib/anthropic", () => ({
   anthropic: { messages: { create: h.anthropicCreate } },
   DEFAULT_ANTHROPIC_MODEL: "test-model",
 }));
-vi.mock("@/lib/gemini", () => ({ generateWithGemini: h.gemini }));
+vi.mock("@/lib/gemini", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/gemini")>();
+  return {
+    ...actual,
+    generateWithGemini: h.gemini,
+  };
+});
 vi.mock("@/lib/ollama", () => ({ generateWithOllama: h.ollama, isOllamaAvailable: h.ollamaUp }));
 
 import { POST } from "@/app/api/generate/route";
@@ -98,6 +104,8 @@ describe("POST /api/generate — reserva de créditos", () => {
     expect(h.db.tables.ai_generations[0]).toMatchObject({
       user_id: USER.id, proveedor: "anthropic", tokens_entrada: 11, tokens_salida: 22,
     });
+    expect(typeof h.db.tables.ai_generations[0].latencia_ms).toBe("number");
+    expect((h.db.tables.ai_generations[0].latencia_ms as number) >= 0).toBe(true);
   });
 
   it("402 sin saldo: no llama a ningún proveedor y el saldo sigue en 0", async () => {

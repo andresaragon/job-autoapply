@@ -183,3 +183,16 @@ export function installCreditRpcs(db: FakeDb) {
     return { data: sub.creditos_disponibles, error: null };
   };
 }
+
+/** Emula check_rate_limit de la migración de rate limit. */
+export function installRateLimitRpc(db: FakeDb) {
+  const counts: Record<string, number> = {};
+  db.rpcs.check_rate_limit = ({ p_user_id, p_action, p_max_requests = 20 }) => {
+    const key = `${p_user_id}:${p_action}`;
+    const curr = (counts[key] = (counts[key] || 0) + 1);
+    if (curr > (p_max_requests as number)) {
+      return { data: false, error: null };
+    }
+    return { data: true, error: null };
+  };
+}
