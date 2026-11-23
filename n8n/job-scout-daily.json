@@ -1,0 +1,338 @@
+{
+  "name": "Job AutoApply · Descubrimiento Diario con Gemini Search Grounding",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 19 * * *"
+            }
+          ]
+        }
+      },
+      "id": "scout-01-schedule-trigger",
+      "name": "Cron Diario 19:00 COT",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        100,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={{ $env.GEMINI_API_KEY }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"contents\": [\n    {\n      \"role\": \"user\",\n      \"parts\": [\n        {\n          \"text\": \"Busca vacantes de empleo 100% remotas publicadas en los últimos 7 días con postulación directa en ATS (boards.greenhouse.io, job-boards.greenhouse.io, jobs.lever.co, jobs.ashbyhq.com). Deben aceptar candidatos desde Colombia, LATAM o Worldwide/Anywhere y requerir inglés profesional.\\n\\nTracks prioritarios:\\n1. Track Datos: Senior Oracle PL/SQL Developer, Senior PostgreSQL Database Engineer, Database Performance Tuning.\\n2. Track IA: AI Engineer, RAG Engineer, Text-to-SQL, LLM Python/FastAPI Engineer.\\n\\nPara cada vacante abierta encontrada, lista título, empresa, URL directa al ATS, tipo de ATS (greenhouse, lever, ashby), si es 100% remoto, ubicación/países aceptados, descripción resumida y justificación del encaje técnico.\"\n        }\n      ]\n    }\n  ],\n  \"tools\": [\n    {\n      \"google_search\": {}\n    }\n  ]\n}",
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "id": "scout-02-gemini-search",
+      "name": "Gemini · Búsqueda con Google Search Grounding",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={{ $env.GEMINI_API_KEY }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"contents\": [\n    {\n      \"role\": \"user\",\n      \"parts\": [\n        {\n          \"text\": \"Extrae las ofertas de empleo encontradas a partir de la siguiente búsqueda grounded y conviértelas estrictamente al formato JSON requerido. Cada oferta DEBE tener una URL directa a greenhouse.io, lever.co o ashbyhq.com.\\n\\nTexto de búsqueda:\\n\" + JSON.stringify($json.candidates?.[0]?.content?.parts?.[0]?.text || '') + \"\\n\\nFuentes grounded:\\n\" + JSON.stringify($json.candidates?.[0]?.groundingMetadata?.groundingChunks || [])\n        }\n      ]\n    }\n  ],\n  \"generationConfig\": {\n    \"responseMimeType\": \"application/json\",\n    \"responseSchema\": {\n      \"type\": \"ARRAY\",\n      \"items\": {\n        \"type\": \"OBJECT\",\n        \"properties\": {\n          \"titulo\": { \"type\": \"STRING\" },\n          \"empresa\": { \"type\": \"STRING\" },\n          \"url\": { \"type\": \"STRING\" },\n          \"tipo_ats\": { \"type\": \"STRING\", \"enum\": [\"greenhouse\", \"lever\", \"ashby\"] },\n          \"remoto\": { \"type\": \"BOOLEAN\" },\n          \"ubicacion\": { \"type\": \"STRING\" },\n          \"descripcion\": { \"type\": \"STRING\" },\n          \"justificacion_encaje\": { \"type\": \"STRING\" }\n        },\n        \"required\": [\"titulo\", \"empresa\", \"url\", \"tipo_ats\", \"remoto\"]\n      }\n    }\n  }\n}",
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "id": "scout-03-gemini-extract",
+      "name": "Gemini · Extracción Estructurada JSON",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        540,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const rawText = $input.first().json.candidates?.[0]?.content?.parts?.[0]?.text;\nlet items = [];\ntry {\n  items = typeof rawText === 'string' ? JSON.parse(rawText) : (Array.isArray(rawText) ? rawText : []);\n  if (!Array.isArray(items)) {\n    items = items.jobs || items.vacantes || items.offers || [];\n  }\n} catch (e) {\n  items = [];\n}\n\nconst ALLOWED_DOMAINS = ['greenhouse.io', 'lever.co', 'ashbyhq.com'];\n\nconst validJobs = [];\nfor (const job of items) {\n  if (!job || !job.url || typeof job.url !== 'string') continue;\n\n  try {\n    const parsedUrl = new URL(job.url);\n    const hostname = parsedUrl.hostname.toLowerCase();\n    const isAllowed = ALLOWED_DOMAINS.some(d => hostname === d || hostname.endsWith('.' + d));\n    if (!isAllowed) continue;\n\n    parsedUrl.search = '';\n    parsedUrl.hash = '';\n    const cleanUrl = parsedUrl.toString();\n\n    let tipoAts = null;\n    if (hostname.includes('greenhouse.io')) tipoAts = 'greenhouse';\n    else if (hostname.includes('lever.co')) tipoAts = 'lever';\n    else if (hostname.includes('ashbyhq.com')) tipoAts = 'ashby';\n\n    validJobs.push({\n      json: {\n        fuente: 'gemini_scout',\n        titulo: String(job.titulo || 'Untitled').trim(),\n        empresa: String(job.empresa || 'Unknown').trim(),\n        url: cleanUrl,\n        tipo_ats: tipoAts,\n        remoto: Boolean(job.remoto ?? true),\n        ubicacion: job.ubicacion ? String(job.ubicacion).trim() : 'Remoto',\n        descripcion: job.descripcion ? String(job.descripcion).trim() : null,\n        fecha_publicacion: new Date().toISOString()\n      }\n    });\n  } catch (urlErr) {\n    // URL inválida, omitir\n  }\n}\n\nreturn validJobs;"
+      },
+      "id": "scout-04-code-normalize",
+      "name": "Code · Normalización y Whitelist ATS",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        760,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "options": {
+          "followRedirects": true,
+          "neverError": true,
+          "timeout": 10000
+        }
+      },
+      "id": "scout-05-http-validate",
+      "name": "HTTP · Validar Enlace ATS Activo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        980,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{ $response.statusCode || $json.statusCode || 200 }}",
+              "operation": "equal",
+              "value2": 200
+            }
+          ]
+        }
+      },
+      "id": "scout-06-if-status-ok",
+      "name": "IF · ¿Enlace Activo HTTP 200?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/job_postings?on_conflict=fuente,url",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "resolution=ignore-duplicates,return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"fuente\": \"gemini_scout\",\n  \"titulo\": $('Code · Normalización y Whitelist ATS').item.json.titulo,\n  \"empresa\": $('Code · Normalización y Whitelist ATS').item.json.empresa,\n  \"url\": $('Code · Normalización y Whitelist ATS').item.json.url,\n  \"tipo_ats\": $('Code · Normalización y Whitelist ATS').item.json.tipo_ats,\n  \"remoto\": $('Code · Normalización y Whitelist ATS').item.json.remoto,\n  \"ubicacion\": $('Code · Normalización y Whitelist ATS').item.json.ubicacion,\n  \"descripcion\": $('Code · Normalización y Whitelist ATS').item.json.descripcion,\n  \"fecha_publicacion\": $('Code · Normalización y Whitelist ATS').item.json.fecha_publicacion\n}",
+        "options": {
+          "neverError": true,
+          "timeout": 15000
+        }
+      },
+      "id": "scout-07-supabase-job-postings",
+      "name": "Supabase · Upsert en job_postings",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1420,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.id || '' }}",
+              "operation": "isNotEmpty"
+            }
+          ]
+        }
+      },
+      "id": "scout-08-if-new-job",
+      "name": "IF · ¿Vacante Recién Insertada?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1640,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPABASE_URL }}/rest/v1/applications",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.SUPABASE_SERVICE_ROLE_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"user_id\": \"{{ $env.SANTIAGO_USER_ID }}\",\n  \"job_posting_id\": \"{{ $json.id }}\",\n  \"estado\": \"lista_para_revision\",\n  \"modo\": \"semiauto\"\n}",
+        "options": {
+          "neverError": true,
+          "timeout": 15000
+        }
+      },
+      "id": "scout-09-supabase-applications",
+      "name": "Supabase · Encolar en applications",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1860,
+        260
+      ]
+    }
+  ],
+  "connections": {
+    "Cron Diario 19:00 COT": {
+      "main": [
+        [
+          {
+            "node": "Gemini · Búsqueda con Google Search Grounding",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini · Búsqueda con Google Search Grounding": {
+      "main": [
+        [
+          {
+            "node": "Gemini · Extracción Estructurada JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini · Extracción Estructurada JSON": {
+      "main": [
+        [
+          {
+            "node": "Code · Normalización y Whitelist ATS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code · Normalización y Whitelist ATS": {
+      "main": [
+        [
+          {
+            "node": "HTTP · Validar Enlace ATS Activo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP · Validar Enlace ATS Activo": {
+      "main": [
+        [
+          {
+            "node": "IF · ¿Enlace Activo HTTP 200?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF · ¿Enlace Activo HTTP 200?": {
+      "main": [
+        [
+          {
+            "node": "Supabase · Upsert en job_postings",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Supabase · Upsert en job_postings": {
+      "main": [
+        [
+          {
+            "node": "IF · ¿Vacante Recién Insertada?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF · ¿Vacante Recién Insertada?": {
+      "main": [
+        [
+          {
+            "node": "Supabase · Encolar en applications",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Bogota",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  }
+}
