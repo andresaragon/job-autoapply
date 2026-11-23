@@ -33,4 +33,9 @@ pipeline/logs/*/
 __pycache__/
 *.py[cod]
 
+# playwright worker
+.pw-profile/
+tmp_review_*.png
+RESULT.json
+
 
