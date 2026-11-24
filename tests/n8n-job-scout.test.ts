@@ -18,12 +18,16 @@ describe("n8n Workflow — Job Scout Daily con Gemini Search Grounding", () => {
     expect(typeof workflow.connections).toBe("object");
   });
 
-  it("contiene los 10 nodos especificados con sus tipos correctos", () => {
+  it("contiene los 11 nodos especificados con sus tipos correctos", () => {
     const expectedNodes = [
       { name: "Cron Diario 19:00 COT", type: "n8n-nodes-base.scheduleTrigger" },
       {
         name: "Webhook · Disparo Manual / Externo",
         type: "n8n-nodes-base.webhook",
+      },
+      {
+        name: "IF · ¿Webhook Autenticado?",
+        type: "n8n-nodes-base.if",
       },
       {
         name: "Gemini · Búsqueda con Google Search Grounding",
@@ -88,19 +92,25 @@ describe("n8n Workflow — Job Scout Daily con Gemini Search Grounding", () => {
     }
   });
 
-  it("soporta doble trigger hacia Gemini Search (Schedule 19:00 COT y Webhook POST /webhook/job-scout-trigger)", () => {
+  it("soporta doble trigger hacia Gemini Search con autenticación de webhook protegida", () => {
+    // 1. Cron dispara directamente a Gemini Search
     const cronConn = workflow.connections["Cron Diario 19:00 COT"]?.main?.[0];
-    const webhookConn =
-      workflow.connections["Webhook · Disparo Manual / Externo"]?.main?.[0];
-
     expect(cronConn).toBeDefined();
     expect(cronConn[0].node).toBe("Gemini · Búsqueda con Google Search Grounding");
 
+    // 2. Webhook debe pasar primero por el nodo IF de autenticación
+    const webhookConn =
+      workflow.connections["Webhook · Disparo Manual / Externo"]?.main?.[0];
     expect(webhookConn).toBeDefined();
-    expect(webhookConn[0].node).toBe(
-      "Gemini · Búsqueda con Google Search Grounding"
-    );
+    expect(webhookConn[0].node).toBe("IF · ¿Webhook Autenticado?");
 
+    // 3. Nodo IF de autenticación debe rutear su salida positiva hacia Gemini Search
+    const ifAuthConn =
+      workflow.connections["IF · ¿Webhook Autenticado?"]?.main?.[0];
+    expect(ifAuthConn).toBeDefined();
+    expect(ifAuthConn[0].node).toBe("Gemini · Búsqueda con Google Search Grounding");
+
+    // 4. Parámetros del webhook
     const webhookNode = workflow.nodes.find(
       (n: { name: string }) => n.name === "Webhook · Disparo Manual / Externo"
     );
@@ -108,6 +118,15 @@ describe("n8n Workflow — Job Scout Daily con Gemini Search Grounding", () => {
     expect(webhookNode.type).toBe("n8n-nodes-base.webhook");
     expect(webhookNode.parameters.httpMethod).toBe("POST");
     expect(webhookNode.parameters.path).toBe("job-scout-trigger");
+
+    // 5. Configuración estricta de validación del secreto en el IF
+    const ifAuthNode = workflow.nodes.find(
+      (n: { name: string }) => n.name === "IF · ¿Webhook Autenticado?"
+    );
+    expect(ifAuthNode).toBeDefined();
+    const authCond = ifAuthNode.parameters.conditions.string[0];
+    expect(authCond.value1).toContain("x-scout-secret");
+    expect(authCond.value2).toContain("$env.WORKER_SECRET");
   });
 
   it("cumple la regla de blindaje de secretos (cero credenciales o URLs reales hardcodeadas)", () => {

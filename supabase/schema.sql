@@ -68,6 +68,7 @@ create table if not exists public.applications (
     check (estado in ('borrador','lista_para_revision','enviada','en_proceso','entrevista','rechazada','oferta')),
   modo text not null default 'manual' check (modo in ('auto_ats','semiauto','manual')),
   fecha_envio timestamptz,
+  locked_at timestamptz,
   created_at timestamptz not null default now()
 );
 
@@ -87,6 +88,7 @@ create index if not exists idx_resumes_user_id on public.resumes(user_id);
 create index if not exists idx_profiles_user_id on public.profiles(user_id);
 create index if not exists idx_applications_user_id on public.applications(user_id);
 create index if not exists idx_applications_job_posting_id on public.applications(job_posting_id);
+create index if not exists idx_applications_estado_locked_at on public.applications(estado, locked_at) where estado = 'en_proceso';
 create index if not exists idx_ai_generations_user_id on public.ai_generations(user_id);
 create index if not exists idx_job_postings_fecha on public.job_postings(fecha_publicacion desc);
 create index if not exists idx_job_postings_remoto on public.job_postings(remoto);

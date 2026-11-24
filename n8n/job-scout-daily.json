@@ -19,6 +19,27 @@
     },
     {
       "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.headers['x-scout-secret'] || $json.headers['x-worker-secret'] }}",
+              "operation": "equals",
+              "value2": "={{ $env.WORKER_SECRET || $env.N8N_WEBHOOK_SECRET }}"
+            }
+          ]
+        }
+      },
+      "id": "scout-00-if-auth",
+      "name": "IF · ¿Webhook Autenticado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        240,
+        140
+      ]
+    },
+    {
+      "parameters": {
         "rule": {
           "interval": [
             {
@@ -361,11 +382,23 @@
       "main": [
         [
           {
-            "node": "Gemini · Búsqueda con Google Search Grounding",
+            "node": "IF · ¿Webhook Autenticado?",
             "type": "main",
             "index": 0
           }
         ]
+      ]
+    },
+    "IF · ¿Webhook Autenticado?": {
+      "main": [
+        [
+          {
+            "node": "Gemini · Búsqueda con Google Search Grounding",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
       ]
     }
   },

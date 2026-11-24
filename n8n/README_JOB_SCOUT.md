@@ -11,7 +11,9 @@ Workflow automatizado para n8n que ejecuta diariamente a las **19:00 COT** la b�
 ```mermaid
 flowchart TD
     A1["⏰ Cron Diario 19:00 COT<br/>(Schedule Trigger)"] --> B["🌐 Gemini 2.5 Flash<br/>(Google Search Grounding)"]
-    A2["⚡ Webhook POST<br/>/webhook/job-scout-trigger"] --> B
+    A2["⚡ Webhook POST<br/>/webhook/job-scout-trigger"] --> A3{"¿Header x-scout-secret<br/>válido?"}
+    A3 -- No --> A4["🛑 401 / Rechazar sin procesar"]
+    A3 -- Sí --> B
     B --> C["📋 Gemini 2.5 Flash<br/>(Structured JSON Extraction)"]
     C --> D["🛡️ Code: Normalización & Whitelist<br/>(Greenhouse, Lever, Ashby)"]
     D --> E["🔗 HTTP: Verificación Enlace Activo<br/>(GET con followRedirects: false)"]
@@ -29,11 +31,13 @@ flowchart TD
 
 1. **Protección de API Key en Headers:**
    - La clave de Gemini no se envía como parámetro de URL (`?key=...`), sino en el header `x-goog-api-key: {{ $env.GEMINI_API_KEY }}`. Esto evita que la credencial quede expuesta en registros de ejecución o URLs guardadas en n8n.
-2. **Mitigación de SSRF (Sin Redirecciones Arbitrarias):**
+2. **Autenticación Estricta de Webhook con `x-scout-secret`:**
+   - El endpoint manual `POST /webhook/job-scout-trigger` pasa por un nodo de verificación IF que exige la cabecera `x-scout-secret: {{ $env.WORKER_SECRET }}`. Solicitudes no autenticadas se descartan sin ejecutar llamadas a modelos ni tocar Supabase.
+3. **Mitigación de SSRF (Sin Redirecciones Arbitrarias):**
    - El nodo de validación HTTP tiene `followRedirects: false`. Solo valida respuestas directas de los endpoints canónicos de los ATS autorizados (`greenhouse.io`, `lever.co`, `ashbyhq.com`), previniendo ataques de Server-Side Request Forgery.
-3. **Filtro Estricto de Código HTTP 200:**
+4. **Filtro Estricto de Código HTTP 200:**
    - El nodo HTTP utiliza `fullResponse: true` y la compuerta IF evalúa directamente `$json.statusCode === 200` sin fallbacks permisivos. Cualquier código 404, 410 o error de red descarta la vacante inmediatamente.
-4. **Filtro Exclusivo 100% Remoto:**
+5. **Filtro Exclusivo 100% Remoto:**
    - El nodo de código descarta proactivamente cualquier vacante donde `remoto === false`, asegurando que solo se postule a vacantes remotas conformes con la estrategia de búsqueda de Santiago.
 
 
@@ -47,6 +51,7 @@ Agrega las siguientes variables en el archivo `.env` de tu instancia de n8n (o e
 | `SUPABASE_URL` | URL base de tu proyecto Supabase | `https://<PROJECT-REF>.supabase.co` |
 | `SUPABASE_SERVICE_ROLE_KEY` | Clave `service_role` (para bypass seguro de RLS en PostgREST) | `eyJhbGciOi...` |
 | `SANTIAGO_USER_ID` | UUID del usuario en `auth.users` propietario de las postulaciones | `00000000-0000-0000-0000-000000000000` |
+| `WORKER_SECRET` | Secreto compartido para autenticar disparos vía webhook (`x-scout-secret`) | `un-token-secreto-seguro` |
 
 ---
 

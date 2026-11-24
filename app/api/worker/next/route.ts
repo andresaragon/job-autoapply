@@ -27,16 +27,16 @@ export async function GET(req: NextRequest) {
 
     const supabase = createServiceClient();
 
-    // 0. Recuperación de registros huérfanos atrapados en 'en_proceso' por más de 15 minutos
+    // 0. Recuperación matemáticamente segura de postulaciones huérfanas en 'en_proceso' (> 15 min de locked_at)
     const staleThreshold = new Date(
       Date.now() - STALE_LOCK_TIMEOUT_MS
     ).toISOString();
 
     const { error: recoveryError } = await supabase
       .from("applications")
-      .update({ estado: "lista_para_revision" })
+      .update({ estado: "lista_para_revision", locked_at: null })
       .eq("estado", "en_proceso")
-      .lt("created_at", staleThreshold);
+      .lt("locked_at", staleThreshold);
 
     if (recoveryError) {
       console.warn(
@@ -72,12 +72,13 @@ export async function GET(req: NextRequest) {
 
       const candidate = rows[0] as { id: string; estado: string };
 
-      // 2. Bloqueo optimista atómico con condición sobre el estado previo
+      // 2. Bloqueo optimista atómico con condición sobre el estado previo y fijación de locked_at
       const currentStatus = candidate.estado;
+      const nowIso = new Date().toISOString();
 
       const { data: updated, error: updateError } = await supabase
         .from("applications")
-        .update({ estado: "en_proceso" })
+        .update({ estado: "en_proceso", locked_at: nowIso })
         .eq("id", candidate.id)
         .eq("estado", currentStatus)
         .select("id")

@@ -22,6 +22,17 @@ if ! command -v node >/dev/null 2>&1; then
   exit 1
 fi
 
+# Validar versión mínima de Node.js (>= 20.6.0 para soporte nativo de --env-file)
+NODE_VERSION_STR=$(node -v | sed 's/^v//')
+NODE_MAJOR=$(echo "$NODE_VERSION_STR" | cut -d. -f1)
+NODE_MINOR=$(echo "$NODE_VERSION_STR" | cut -d. -f2)
+
+if [ "$NODE_MAJOR" -lt 20 ] || { [ "$NODE_MAJOR" -eq 20 ] && [ "$NODE_MINOR" -lt 6 ]; }; then
+  echo >&2 "❌ Error: Se requiere Node.js >= 20.6.0 para admitir la bandera nativa --env-file."
+  echo >&2 "   Versión de Node detectada: v$NODE_VERSION_STR"
+  exit 1
+fi
+
 if [ ! -f "$ENV_FILE" ]; then
   echo >&2 "❌ Error: Archivo de configuración .env.local no encontrado en:"
   echo >&2 "   $REPO_ROOT"

@@ -85,7 +85,10 @@ class Query implements PromiseLike<Result> {
       const v = row[f.col];
       if (f.op === "eq") return v === f.val;
       if (f.op === "gt") return (v as number) > (f.val as number);
-      if (f.op === "lt") return (v as string | number) < (f.val as string | number);
+      if (f.op === "lt") {
+        if (v === null || v === undefined) return false;
+        return (v as string | number) < (f.val as string | number);
+      }
       return (f.val as unknown[]).includes(v);
     });
   }

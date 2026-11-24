@@ -128,17 +128,20 @@ describe("GET /api/worker/next", () => {
     const body = await res.json();
     expect(body).toEqual({ application_id: "app-antigua" });
 
-    // Verificar transición en la base de datos
+    // Verificar transición en la base de datos y estampilla locked_at
     const updatedRow = h.db.tables.applications.find(
       (a) => a.id === "app-antigua"
     );
     expect(updatedRow?.estado).toBe("en_proceso");
+    expect(typeof updatedRow?.locked_at).toBe("string");
+    expect(Number.isNaN(Date.parse(updatedRow?.locked_at as string))).toBe(false);
 
     // Verificar que la segunda postulación se mantiene pendiente
     const untouchedRow = h.db.tables.applications.find(
       (a) => a.id === "app-reciente"
     );
     expect(untouchedRow?.estado).toBe("lista_para_revision");
+    expect(untouchedRow?.locked_at).toBeUndefined();
   });
 
   it("soporta despacho de postulaciones en estado 'borrador' hacia 'en_proceso'", async () => {
@@ -240,13 +243,15 @@ describe("GET /api/worker/next", () => {
     expect(h.db.tables.applications[1].estado).toBe("en_proceso");
   });
 
-  it("recupera postulaciones huérfanas en 'en_proceso' con antigüedad > 15 minutos y las despacha", async () => {
+  it("recupera postulaciones huérfanas en 'en_proceso' con antigüedad de locked_at > 15 minutos y las despacha", async () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("WORKER_SECRET", "token-ok");
 
-    // Registro huérfano con más de 20 minutos de antigüedad en 'en_proceso'
+    // Registro huérfano: creado hace 3 días, pero con locked_at de hace 20 minutos
+    const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
     const twentyMinsAgo = new Date(Date.now() - 20 * 60 * 1000).toISOString();
-    // Registro activo reciente con 3 minutos en 'en_proceso'
+
+    // Registro activo reciente: creado hace 3 días, pero recién reclamado hace 3 minutos (locked_at reciente)
     const threeMinsAgo = new Date(Date.now() - 3 * 60 * 1000).toISOString();
 
     h.db = createFakeDb({
@@ -254,12 +259,14 @@ describe("GET /api/worker/next", () => {
         {
           id: "app-huerfana",
           estado: "en_proceso",
-          created_at: twentyMinsAgo,
+          created_at: threeDaysAgo,
+          locked_at: twentyMinsAgo,
         },
         {
           id: "app-activa-reciente",
           estado: "en_proceso",
-          created_at: threeMinsAgo,
+          created_at: threeDaysAgo,
+          locked_at: threeMinsAgo,
         },
       ],
     });
@@ -274,23 +281,28 @@ describe("GET /api/worker/next", () => {
     const body = await res.json();
     expect(body).toEqual({ application_id: "app-huerfana" });
 
-    // La postulación huérfana volvió a circular y fue despachada
+    // La postulación huérfana volvió a circular, fue reclamada y recibió un nuevo locked_at reciente
     const huerfanaRow = h.db.tables.applications.find(
       (a) => a.id === "app-huerfana"
     );
     expect(huerfanaRow?.estado).toBe("en_proceso");
+    expect(typeof huerfanaRow?.locked_at).toBe("string");
+    expect(huerfanaRow?.locked_at).not.toBe(twentyMinsAgo);
 
-    // La postulación activa reciente no debió ser afectada
+    // La postulación activa reciente (creada hace días pero reclamada hace 3 min) NO fue afectada
     const activaRow = h.db.tables.applications.find(
       (a) => a.id === "app-activa-reciente"
     );
     expect(activaRow?.estado).toBe("en_proceso");
+    expect(activaRow?.locked_at).toBe(threeMinsAgo);
   });
 
-  it("mantiene en 'en_proceso' postulaciones recientes (< 15 min) y devuelve 204 si no hay pendientes", async () => {
+  it("mantiene en 'en_proceso' postulaciones con created_at antiguo pero locked_at reciente (< 15 min) y devuelve 204", async () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("WORKER_SECRET", "token-ok");
 
+    // Demuestra que created_at antiguo NO rompe la exclusión mutua:
+    const fiveDaysAgo = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString();
     const fiveMinsAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
 
     h.db = createFakeDb({
@@ -298,7 +310,8 @@ describe("GET /api/worker/next", () => {
         {
           id: "app-en-curso",
           estado: "en_proceso",
-          created_at: fiveMinsAgo,
+          created_at: fiveDaysAgo,
+          locked_at: fiveMinsAgo,
         },
       ],
     });
@@ -315,5 +328,6 @@ describe("GET /api/worker/next", () => {
 
     const row = h.db.tables.applications.find((a) => a.id === "app-en-curso");
     expect(row?.estado).toBe("en_proceso");
+    expect(row?.locked_at).toBe(fiveMinsAgo);
   });
 });
