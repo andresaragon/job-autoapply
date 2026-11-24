@@ -21,7 +21,17 @@ import { GoogleGenAI, Type } from "@google/genai";
 import { z } from "zod";
 
 export const DEFAULT_CANDIDATE_PROFILE =
-  "Senior Software Engineer, 5+ años Oracle PL/SQL y PostgreSQL, -45% latencia en consultas, Python, FastAPI, RAG, LangChain, sqlglot AST firewall, text-to-sql-rag, inglés B2, remoto desde Colombia";
+  `Nombre: Santiago Andrés Aragón Guzmán
+Email: santiagoaragon.sistemas@gmail.com
+Teléfono: (+57) 317 594 2917
+Ubicación: Cali, Colombia (UTC-5)
+LinkedIn: https://linkedin.com/in/santiagoaragonguzman
+GitHub: https://github.com/andresaragon
+Portafolio: https://andresaragon.github.io
+Perfil: Senior AI & Data Platform Engineer, 5+ años de experiencia profesional en SQL, PL/SQL, Oracle y bases de datos relacionales. Python, FastAPI, dbt, RAG con LLMs locales y frameworks de agentes (LangChain, LangGraph). Inglés profesional (B2).
+Autorización legal EE.UU.: No. Residente en Colombia, disponible para trabajar remotamente como contratista independiente facturado en USD sin requerir visa ni patrocinio.
+Autorización legal Canadá / Ubicación GTA: No. Residente en Colombia, disponible para trabajar remotamente en USD sin requerir patrocinio.
+Autorización legal Colombia: Sí. Legalmente autorizado para trabajar en Colombia.`;
 
 export const GeminiFieldActionSchema = z.object({
   selector: z.string().min(1, "El selector no puede estar vacío"),
@@ -445,6 +455,15 @@ export async function processApplication(appId, context, config = {}) {
 
   console.log(`[Worker] Navegando a ${payload.targetUrl}...`);
   await page.goto(payload.targetUrl, { waitUntil: "domcontentloaded" });
+
+  // Esperar a que el formulario termine de renderizarse en SPAs (Ashby, Greenhouse, etc.)
+  try {
+    await page.waitForSelector('input:not([type="hidden"]), select, textarea', {
+      timeout: 15000,
+    });
+  } catch {
+    // Continuar si no se detectan inputs en el timeout
+  }
 
   // Capa 1: Script determinista (Costo $0)
   if (payload.script) {
