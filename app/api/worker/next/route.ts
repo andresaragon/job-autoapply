@@ -81,11 +81,14 @@ export async function GET(req: NextRequest) {
         .update({ estado: "en_proceso", locked_at: nowIso })
         .eq("id", candidate.id)
         .eq("estado", currentStatus)
-        .select("id")
+        .select("id, locked_at")
         .single();
 
       if (!updateError && updated && updated.id) {
-        return NextResponse.json({ application_id: String(updated.id) });
+        return NextResponse.json({
+          application_id: String(updated.id),
+          locked_at: String(updated.locked_at || nowIso),
+        });
       }
 
       // Si el error no es de colisión concurrente (cero filas coincidentes / PGRST116), abortar con 500

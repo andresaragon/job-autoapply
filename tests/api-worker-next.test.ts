@@ -126,7 +126,9 @@ describe("GET /api/worker/next", () => {
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toEqual({ application_id: "app-antigua" });
+    expect(body.application_id).toBe("app-antigua");
+    expect(typeof body.locked_at).toBe("string");
+    expect(Number.isNaN(Date.parse(body.locked_at))).toBe(false);
 
     // Verificar transición en la base de datos y estampilla locked_at
     const updatedRow = h.db.tables.applications.find(
@@ -166,7 +168,8 @@ describe("GET /api/worker/next", () => {
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toEqual({ application_id: "app-borrador" });
+    expect(body.application_id).toBe("app-borrador");
+    expect(typeof body.locked_at).toBe("string");
 
     const updatedRow = h.db.tables.applications.find(
       (a) => a.id === "app-borrador"
@@ -238,7 +241,8 @@ describe("GET /api/worker/next", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     // Debe haber tomado app-siguiente
-    expect(body).toEqual({ application_id: "app-siguiente" });
+    expect(body.application_id).toBe("app-siguiente");
+    expect(typeof body.locked_at).toBe("string");
     expect(h.db.tables.applications[0].estado).toBe("en_proceso");
     expect(h.db.tables.applications[1].estado).toBe("en_proceso");
   });
@@ -279,7 +283,8 @@ describe("GET /api/worker/next", () => {
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toEqual({ application_id: "app-huerfana" });
+    expect(body.application_id).toBe("app-huerfana");
+    expect(typeof body.locked_at).toBe("string");
 
     // La postulación huérfana volvió a circular, fue reclamada y recibió un nuevo locked_at reciente
     const huerfanaRow = h.db.tables.applications.find(

@@ -388,7 +388,12 @@ export async function fetchNextApplication(appBaseUrl, workerSecret) {
     }
 
     const data = await res.json().catch(() => null);
-    return data?.application_id || data?.applicationId || null;
+    const appId = data?.application_id || data?.applicationId || null;
+    if (!appId) return null;
+    return {
+      application_id: appId,
+      locked_at: data?.locked_at || null,
+    };
   } catch (err) {
     console.warn(
       `[Worker Poll] Error consultando /api/worker/next:`,
@@ -466,9 +471,11 @@ export async function processApplication(appId, context, config = {}) {
 
   // Callback de cierre de ejecución: liberar locked_at en /api/worker/done
   try {
+    const leaseToken =
+      config.lockedAt || autofillData.lockedAt || new Date().toISOString();
     const doneBody = {
       application_id: appId,
-      ...(autofillData.lockedAt ? { locked_at: autofillData.lockedAt } : {}),
+      locked_at: leaseToken,
     };
     const doneRes = await fetch(`${appBaseUrl}/api/worker/done`, {
       method: "POST",
@@ -605,14 +612,19 @@ Ejecuta:
     );
 
     while (!isShuttingDown) {
-      const nextId = await fetchNextApplication(appBaseUrl, workerSecret);
-      if (nextId) {
+      const nextClaim = await fetchNextApplication(appBaseUrl, workerSecret);
+      if (nextClaim) {
+        const nextId =
+          typeof nextClaim === "string" ? nextClaim : nextClaim.application_id;
+        const lockedAt =
+          typeof nextClaim === "object" ? nextClaim.locked_at : null;
         console.log(`[Worker Poll] Postulación encontrada: ${nextId}`);
         try {
           await processApplication(nextId, activeContext, {
             appBaseUrl,
             workerSecret,
             headless: args.headless,
+            lockedAt,
           });
         } catch (procErr) {
           console.error(

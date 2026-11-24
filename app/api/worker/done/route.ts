@@ -6,7 +6,9 @@ const doneSchema = z.object({
   application_id: z
     .string()
     .uuid({ message: "application_id debe ser un UUID válido" }),
-  locked_at: z.string().optional(),
+  locked_at: z
+    .string({ required_error: "locked_at es requerido como fencing token" })
+    .min(1, { message: "locked_at no puede estar vacío" }),
 });
 
 export async function POST(req: NextRequest) {
@@ -52,18 +54,13 @@ export async function POST(req: NextRequest) {
     const supabase = createServiceClient();
 
     // Liberar lock de ejecución activa: locked_at = null manteniendo estado = 'en_proceso' (espera de revisión humana)
-    // Si se proporciona locked_at, verificar que coincida con el lease adquirido por este worker (fencing token)
-    let query = supabase
+    // El fencing token locked_at es obligatorio y debe coincidir exactamente con el lease adquirido por este worker
+    const { data: updated, error: updateError } = await supabase
       .from("applications")
       .update({ locked_at: null })
       .eq("id", application_id)
-      .eq("estado", "en_proceso");
-
-    if (locked_at) {
-      query = query.eq("locked_at", locked_at);
-    }
-
-    const { data: updated, error: updateError } = await query
+      .eq("estado", "en_proceso")
+      .eq("locked_at", locked_at)
       .select("id")
       .single();
 
@@ -73,7 +70,10 @@ export async function POST(req: NextRequest) {
         updateError.message?.includes("PGRST116"))
     ) {
       return NextResponse.json(
-        { error: "Postulación no encontrada en estado 'en_proceso'" },
+        {
+          error:
+            "Postulación no encontrada en estado 'en_proceso' o el lease de ejecución expiró/fue reclamado por otro worker",
+        },
         { status: 404 }
       );
     }
@@ -91,7 +91,10 @@ export async function POST(req: NextRequest) {
 
     if (!updated) {
       return NextResponse.json(
-        { error: "Postulación no encontrada en estado 'en_proceso'" },
+        {
+          error:
+            "Postulación no encontrada en estado 'en_proceso' o el lease de ejecución expiró/fue reclamado por otro worker",
+        },
         { status: 404 }
       );
     }

@@ -32,7 +32,7 @@ describe("POST /api/worker/done", () => {
     const res = await POST(
       makeReq("/api/worker/done", {
         method: "POST",
-        body: { application_id: validUuid },
+        body: { application_id: validUuid, locked_at: "2026-11-23T20:00:00.000Z" },
       })
     );
 
@@ -41,7 +41,7 @@ describe("POST /api/worker/done", () => {
     expect(body).toEqual({ error: "No autorizado" });
   });
 
-  it("rechaza con 400 si el body es inválido o el UUID es malformado", async () => {
+  it("rechaza con 400 si el body es inválido, el UUID es malformado o falta locked_at", async () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("WORKER_SECRET", "token-ok");
 
@@ -49,10 +49,28 @@ describe("POST /api/worker/done", () => {
       makeReq("/api/worker/done", {
         method: "POST",
         headers: { "x-worker-secret": "token-ok" },
-        body: { application_id: "no-es-un-uuid" },
+        body: { application_id: "no-es-un-uuid", locked_at: "2026-11-23T20:00:00.000Z" },
       })
     );
     expect(resMalformed.status).toBe(400);
+
+    const resMissingLockedAt = await POST(
+      makeReq("/api/worker/done", {
+        method: "POST",
+        headers: { "x-worker-secret": "token-ok" },
+        body: { application_id: validUuid },
+      })
+    );
+    expect(resMissingLockedAt.status).toBe(400);
+
+    const resEmptyLockedAt = await POST(
+      makeReq("/api/worker/done", {
+        method: "POST",
+        headers: { "x-worker-secret": "token-ok" },
+        body: { application_id: validUuid, locked_at: "" },
+      })
+    );
+    expect(resEmptyLockedAt.status).toBe(400);
 
     const resNoBody = await POST(
       makeReq("/api/worker/done", {
@@ -82,7 +100,7 @@ describe("POST /api/worker/done", () => {
       makeReq("/api/worker/done", {
         method: "POST",
         headers: { "x-worker-secret": "token-ok" },
-        body: { application_id: validUuid },
+        body: { application_id: validUuid, locked_at: "2026-11-23T20:00:00.000Z" },
       })
     );
 
@@ -95,12 +113,14 @@ describe("POST /api/worker/done", () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("WORKER_SECRET", "token-ok");
 
+    const currentLease = new Date().toISOString();
+
     h.db = createFakeDb({
       applications: [
         {
           id: validUuid,
           estado: "en_proceso",
-          locked_at: new Date().toISOString(),
+          locked_at: currentLease,
         },
       ],
     });
@@ -109,7 +129,7 @@ describe("POST /api/worker/done", () => {
       makeReq("/api/worker/done", {
         method: "POST",
         headers: { "x-worker-secret": "token-ok" },
-        body: { application_id: validUuid },
+        body: { application_id: validUuid, locked_at: currentLease },
       })
     );
 
@@ -207,7 +227,7 @@ describe("POST /api/worker/done", () => {
       makeReq("/api/worker/done", {
         method: "POST",
         headers: { "x-worker-secret": "token-ok" },
-        body: { application_id: validUuid },
+        body: { application_id: validUuid, locked_at: "2026-11-23T20:00:00.000Z" },
       })
     );
 

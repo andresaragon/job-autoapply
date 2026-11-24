@@ -413,16 +413,22 @@ describe("Worker Playwright - Webhook de Aprobación Human-In-The-Loop", () => {
 });
 
 describe("Worker Playwright - Consulta de Siguiente Oferta (fetchNextApplication)", () => {
-  it("extrae application_id cuando el endpoint responde 200 con JSON válido", async () => {
+  it("extrae application_id y locked_at cuando el endpoint responde 200 con JSON válido", async () => {
     const mockFetch = vi.fn().mockResolvedValue({
       status: 200,
       ok: true,
-      json: async () => ({ application_id: "app-uuid-999" }),
+      json: async () => ({
+        application_id: "app-uuid-999",
+        locked_at: "2026-11-23T20:00:00.000Z",
+      }),
     });
     vi.stubGlobal("fetch", mockFetch);
 
-    const nextId = await fetchNextApplication("http://localhost:3000", "secret-token");
-    expect(nextId).toBe("app-uuid-999");
+    const claim = await fetchNextApplication("http://localhost:3000", "secret-token");
+    expect(claim).toEqual({
+      application_id: "app-uuid-999",
+      locked_at: "2026-11-23T20:00:00.000Z",
+    });
   });
 
   it("devuelve null cuando el endpoint responde 204 o 404 (sin tareas pendientes)", async () => {
@@ -478,6 +484,7 @@ describe("Worker Playwright - Flujo de Proceso Completo (processApplication)", (
             applicationId: "test-app-123",
             jobTitle: "Senior PL/SQL Engineer",
             jobCompany: "Oracle Partners",
+            lockedAt: "2026-11-23T20:00:00.000Z",
             payload: {
               ats: "greenhouse",
               targetUrl: "https://boards.greenhouse.io/partner/jobs/12345",
@@ -495,6 +502,7 @@ describe("Worker Playwright - Flujo de Proceso Completo (processApplication)", (
       appBaseUrl: "http://localhost:3000",
       workerSecret: "token-abc",
       headless: true,
+      lockedAt: "2026-11-23T20:00:00.000Z",
       aiDeps: {
         apiKey: "", // sin key para testear flujo determinista
       },
@@ -515,7 +523,7 @@ describe("Worker Playwright - Flujo de Proceso Completo (processApplication)", (
       fullPage: true,
     });
 
-    // Validar callback de liberación en /api/worker/done
+    // Validar callback de liberación en /api/worker/done con fencing token locked_at
     const doneCall = (
       mockFetch.mock.calls as Array<[string, RequestInit]>
     ).find(([url]) => String(url).includes("/api/worker/done"));
@@ -528,6 +536,7 @@ describe("Worker Playwright - Flujo de Proceso Completo (processApplication)", (
     ).toBe("token-abc");
     expect(JSON.parse(String(doneCall?.[1]?.body))).toEqual({
       application_id: "test-app-123",
+      locked_at: "2026-11-23T20:00:00.000Z",
     });
   });
 });
