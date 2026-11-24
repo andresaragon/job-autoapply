@@ -95,6 +95,7 @@ export async function GET(req: NextRequest) {
       applicationId: app.id,
       jobTitle: app.job_posting?.titulo,
       jobCompany: app.job_posting?.empresa,
+      lockedAt: app.locked_at || null,
       payload,
     });
   } catch (error) {

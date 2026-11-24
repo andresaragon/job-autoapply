@@ -6,6 +6,7 @@ const doneSchema = z.object({
   application_id: z
     .string()
     .uuid({ message: "application_id debe ser un UUID válido" }),
+  locked_at: z.string().optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -47,15 +48,22 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { application_id } = parseResult.data;
+    const { application_id, locked_at } = parseResult.data;
     const supabase = createServiceClient();
 
     // Liberar lock de ejecución activa: locked_at = null manteniendo estado = 'en_proceso' (espera de revisión humana)
-    const { data: updated, error: updateError } = await supabase
+    // Si se proporciona locked_at, verificar que coincida con el lease adquirido por este worker (fencing token)
+    let query = supabase
       .from("applications")
       .update({ locked_at: null })
       .eq("id", application_id)
-      .eq("estado", "en_proceso")
+      .eq("estado", "en_proceso");
+
+    if (locked_at) {
+      query = query.eq("locked_at", locked_at);
+    }
+
+    const { data: updated, error: updateError } = await query
       .select("id")
       .single();
 

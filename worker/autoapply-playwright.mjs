@@ -466,13 +466,17 @@ export async function processApplication(appId, context, config = {}) {
 
   // Callback de cierre de ejecución: liberar locked_at en /api/worker/done
   try {
+    const doneBody = {
+      application_id: appId,
+      ...(autofillData.lockedAt ? { locked_at: autofillData.lockedAt } : {}),
+    };
     const doneRes = await fetch(`${appBaseUrl}/api/worker/done`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "x-worker-secret": workerSecret,
       },
-      body: JSON.stringify({ application_id: appId }),
+      body: JSON.stringify(doneBody),
     });
     if (!doneRes.ok) {
       console.warn(
