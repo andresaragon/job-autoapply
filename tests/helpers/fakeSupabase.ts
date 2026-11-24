@@ -2,7 +2,7 @@
 // single/maybeSingle y rpc simuladas. Cada operación cede el control (await) antes de ejecutarse
 // para que los tests de concurrencia puedan observar intercalados reales.
 type Row = Record<string, unknown>;
-type Filter = { op: "eq" | "gt" | "in"; col: string; val: unknown };
+type Filter = { op: "eq" | "gt" | "lt" | "in"; col: string; val: unknown };
 type DbError = { message: string; code?: string };
 type Result = { data: unknown; error: DbError | null; count?: number };
 
@@ -70,6 +70,7 @@ class Query implements PromiseLike<Result> {
   delete() { this.op = "delete"; this.log("delete", []); return this; }
   eq(col: string, val: unknown) { this.filters.push({ op: "eq", col, val }); return this; }
   gt(col: string, val: unknown) { this.filters.push({ op: "gt", col, val }); return this; }
+  lt(col: string, val: unknown) { this.filters.push({ op: "lt", col, val }); return this; }
   in(col: string, val: unknown[]) { this.filters.push({ op: "in", col, val }); return this; }
   // Filtros/orden/paginación: solo se registran (asserts sobre la consulta construida).
   or(...a: unknown[]) { this.log("or", a); return this; }
@@ -84,6 +85,7 @@ class Query implements PromiseLike<Result> {
       const v = row[f.col];
       if (f.op === "eq") return v === f.val;
       if (f.op === "gt") return (v as number) > (f.val as number);
+      if (f.op === "lt") return (v as string | number) < (f.val as string | number);
       return (f.val as unknown[]).includes(v);
     });
   }

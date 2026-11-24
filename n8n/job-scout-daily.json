@@ -3,6 +3,22 @@
   "nodes": [
     {
       "parameters": {
+        "httpMethod": "POST",
+        "path": "job-scout-trigger",
+        "options": {}
+      },
+      "id": "scout-00-webhook-trigger",
+      "name": "Webhook · Disparo Manual / Externo",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        100,
+        140
+      ],
+      "webhookId": "job-scout-trigger"
+    },
+    {
+      "parameters": {
         "rule": {
           "interval": [
             {
@@ -339,6 +355,17 @@
           }
         ],
         []
+      ]
+    },
+    "Webhook · Disparo Manual / Externo": {
+      "main": [
+        [
+          {
+            "node": "Gemini · Búsqueda con Google Search Grounding",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     }
   },

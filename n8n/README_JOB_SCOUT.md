@@ -10,10 +10,11 @@ Workflow automatizado para n8n que ejecuta diariamente a las **19:00 COT** la b�
 
 ```mermaid
 flowchart TD
-    A["⏰ Cron Diario 19:00 COT<br/>(Schedule Trigger)"] --> B["🌐 Gemini 2.5 Flash<br/>(Google Search Grounding)"]
+    A1["⏰ Cron Diario 19:00 COT<br/>(Schedule Trigger)"] --> B["🌐 Gemini 2.5 Flash<br/>(Google Search Grounding)"]
+    A2["⚡ Webhook POST<br/>/webhook/job-scout-trigger"] --> B
     B --> C["📋 Gemini 2.5 Flash<br/>(Structured JSON Extraction)"]
     C --> D["🛡️ Code: Normalización & Whitelist<br/>(Greenhouse, Lever, Ashby)"]
-    D --> E["🔗 HTTP: Verificación Enlace Activo<br/>(GET con followRedirects)"]
+    D --> E["🔗 HTTP: Verificación Enlace Activo<br/>(GET con followRedirects: false)"]
     E --> F{"¿Status 200 OK?"}
     F -- No --> G["❌ Descartar enlace caído"]
     F -- Sí --> H["💾 Supabase: Upsert job_postings<br/>(on_conflict: fuente,url)"]

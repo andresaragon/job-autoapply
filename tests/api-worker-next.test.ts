@@ -83,7 +83,7 @@ describe("GET /api/worker/next", () => {
     h.db = createFakeDb({
       applications: [
         { id: "app-done", estado: "enviada", created_at: "2026-11-20T10:00:00Z" },
-        { id: "app-proc", estado: "en_proceso", created_at: "2026-11-20T11:00:00Z" },
+        { id: "app-proc", estado: "en_proceso", created_at: new Date().toISOString() },
         { id: "app-rej", estado: "rechazada", created_at: "2026-11-20T12:00:00Z" },
       ],
     });
@@ -211,9 +211,12 @@ describe("GET /api/worker/next", () => {
     let updateAttempts = 0;
     // Interceptar el UPDATE para simular una carrera concurrente auténtica:
     // En el intento 1, después del SELECT (que seleccionó app-colisionada) pero antes
-    // de aplicar el UPDATE condicional, otro worker gana el lock y cambia el estado a 'en_proceso'.
-    h.onBeforeUpdate = (table) => {
-      if (table === "applications") {
+    // de aplicar el UPDATE condicional de bloqueo, otro worker gana el lock y cambia el estado a 'en_proceso'.
+    h.onBeforeUpdate = (table, payload) => {
+      if (
+        table === "applications" &&
+        (payload as { estado?: string })?.estado === "en_proceso"
+      ) {
         updateAttempts++;
         if (updateAttempts === 1) {
           h.db.tables.applications[0].estado = "en_proceso";
@@ -235,5 +238,82 @@ describe("GET /api/worker/next", () => {
     expect(body).toEqual({ application_id: "app-siguiente" });
     expect(h.db.tables.applications[0].estado).toBe("en_proceso");
     expect(h.db.tables.applications[1].estado).toBe("en_proceso");
+  });
+
+  it("recupera postulaciones huérfanas en 'en_proceso' con antigüedad > 15 minutos y las despacha", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("WORKER_SECRET", "token-ok");
+
+    // Registro huérfano con más de 20 minutos de antigüedad en 'en_proceso'
+    const twentyMinsAgo = new Date(Date.now() - 20 * 60 * 1000).toISOString();
+    // Registro activo reciente con 3 minutos en 'en_proceso'
+    const threeMinsAgo = new Date(Date.now() - 3 * 60 * 1000).toISOString();
+
+    h.db = createFakeDb({
+      applications: [
+        {
+          id: "app-huerfana",
+          estado: "en_proceso",
+          created_at: twentyMinsAgo,
+        },
+        {
+          id: "app-activa-reciente",
+          estado: "en_proceso",
+          created_at: threeMinsAgo,
+        },
+      ],
+    });
+
+    const res = await GET(
+      makeReq("/api/worker/next", {
+        headers: { "x-worker-secret": "token-ok" },
+      })
+    );
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toEqual({ application_id: "app-huerfana" });
+
+    // La postulación huérfana volvió a circular y fue despachada
+    const huerfanaRow = h.db.tables.applications.find(
+      (a) => a.id === "app-huerfana"
+    );
+    expect(huerfanaRow?.estado).toBe("en_proceso");
+
+    // La postulación activa reciente no debió ser afectada
+    const activaRow = h.db.tables.applications.find(
+      (a) => a.id === "app-activa-reciente"
+    );
+    expect(activaRow?.estado).toBe("en_proceso");
+  });
+
+  it("mantiene en 'en_proceso' postulaciones recientes (< 15 min) y devuelve 204 si no hay pendientes", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("WORKER_SECRET", "token-ok");
+
+    const fiveMinsAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+
+    h.db = createFakeDb({
+      applications: [
+        {
+          id: "app-en-curso",
+          estado: "en_proceso",
+          created_at: fiveMinsAgo,
+        },
+      ],
+    });
+
+    const res = await GET(
+      makeReq("/api/worker/next", {
+        headers: { "x-worker-secret": "token-ok" },
+      })
+    );
+
+    expect(res.status).toBe(204);
+    const text = await res.text();
+    expect(text).toBe("");
+
+    const row = h.db.tables.applications.find((a) => a.id === "app-en-curso");
+    expect(row?.estado).toBe("en_proceso");
   });
 });

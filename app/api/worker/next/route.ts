@@ -4,6 +4,9 @@ import { createServiceClient } from "@/lib/supabase/server";
 // Estados válidos para despacho según el esquema canónico (supabase/schema.sql)
 const PENDING_ESTADOS = ["lista_para_revision", "borrador"] as const;
 
+// Antigüedad máxima para considerar una postulación huérfana en 'en_proceso' (15 minutos)
+const STALE_LOCK_TIMEOUT_MS = 15 * 60 * 1000;
+
 export async function GET(req: NextRequest) {
   try {
     const configuredSecret =
@@ -23,6 +26,24 @@ export async function GET(req: NextRequest) {
     }
 
     const supabase = createServiceClient();
+
+    // 0. Recuperación de registros huérfanos atrapados en 'en_proceso' por más de 15 minutos
+    const staleThreshold = new Date(
+      Date.now() - STALE_LOCK_TIMEOUT_MS
+    ).toISOString();
+
+    const { error: recoveryError } = await supabase
+      .from("applications")
+      .update({ estado: "lista_para_revision" })
+      .eq("estado", "en_proceso")
+      .lt("created_at", staleThreshold);
+
+    if (recoveryError) {
+      console.warn(
+        "[GET /api/worker/next] Advertencia al recuperar registros huérfanos:",
+        recoveryError.message
+      );
+    }
 
     // Reintento atómico ante colisión concurrente (máximo 2 intentos)
     for (let attempt = 0; attempt < 2; attempt++) {
