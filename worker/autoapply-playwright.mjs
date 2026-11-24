@@ -464,6 +464,30 @@ export async function processApplication(appId, context, config = {}) {
   await page.screenshot({ path: screenshotPath, fullPage: true });
   console.log(`[Worker] Captura de revisión guardada en: ${screenshotPath}`);
 
+  // Callback de cierre de ejecución: liberar locked_at en /api/worker/done
+  try {
+    const doneRes = await fetch(`${appBaseUrl}/api/worker/done`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-worker-secret": workerSecret,
+      },
+      body: JSON.stringify({ application_id: appId }),
+    });
+    if (!doneRes.ok) {
+      console.warn(
+        `[Worker] Advertencia al notificar finalización a /api/worker/done: HTTP ${doneRes.status}`
+      );
+    } else {
+      console.log(`[Worker] Lock de ejecución liberado con éxito en /api/worker/done.`);
+    }
+  } catch (doneErr) {
+    console.warn(
+      `[Worker] Error de red al notificar a /api/worker/done:`,
+      doneErr.message
+    );
+  }
+
   // Notificación opcional a n8n
   await notifyApprovalWebhook({
     application_id: appId,

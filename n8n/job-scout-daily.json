@@ -5,7 +5,8 @@
       "parameters": {
         "httpMethod": "POST",
         "path": "job-scout-trigger",
-        "options": {}
+        "options": {},
+        "responseMode": "responseNode"
       },
       "id": "scout-00-webhook-trigger",
       "name": "Webhook · Disparo Manual / Externo",
@@ -285,6 +286,40 @@
         1860,
         260
       ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"error\": \"No autorizado\",\n  \"message\": \"Cabecera x-scout-secret inválida o ausente\"\n}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "scout-00-respond-401",
+      "name": "Respond to Webhook · 401 Unauthorized",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"ok\": true,\n  \"message\": \"Job scout iniciado exitosamente\"\n}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "scout-00-respond-200",
+      "name": "Respond to Webhook · 200 OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        420,
+        140
+      ]
     }
   ],
   "connections": {
@@ -393,12 +428,29 @@
       "main": [
         [
           {
-            "node": "Gemini · Búsqueda con Google Search Grounding",
+            "node": "Respond to Webhook · 200 OK",
             "type": "main",
             "index": 0
           }
         ],
-        []
+        [
+          {
+            "node": "Respond to Webhook · 401 Unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond to Webhook · 200 OK": {
+      "main": [
+        [
+          {
+            "node": "Gemini · Búsqueda con Google Search Grounding",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     }
   },

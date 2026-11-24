@@ -514,5 +514,20 @@ describe("Worker Playwright - Flujo de Proceso Completo (processApplication)", (
       path: "tmp_review_test-app-123.png",
       fullPage: true,
     });
+
+    // Validar callback de liberación en /api/worker/done
+    const doneCall = (
+      mockFetch.mock.calls as Array<[string, RequestInit]>
+    ).find(([url]) => String(url).includes("/api/worker/done"));
+    expect(doneCall).toBeDefined();
+    expect(doneCall?.[1]?.method).toBe("POST");
+    expect(
+      (doneCall?.[1]?.headers as Record<string, string>)?.[
+        "x-worker-secret"
+      ]
+    ).toBe("token-abc");
+    expect(JSON.parse(String(doneCall?.[1]?.body))).toEqual({
+      application_id: "test-app-123",
+    });
   });
 });
