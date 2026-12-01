@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { buildAtsAutoFillPayload } from "@/lib/worker/ats/filler";
+import { buildCandidateProfileText } from "@/lib/worker/candidate-profile";
 
 export async function GET(req: NextRequest) {
   try {
@@ -96,6 +97,7 @@ export async function GET(req: NextRequest) {
       jobTitle: app.job_posting?.titulo,
       jobCompany: app.job_posting?.empresa,
       lockedAt: app.locked_at || null,
+      candidateProfile: buildCandidateProfileText(profile, userEmail),
       payload,
     });
   } catch (error) {

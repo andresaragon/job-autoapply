@@ -81,6 +81,8 @@ export interface UserProfile {
   github_url: string | null;
   portafolio_url: string | null;
   ubicacion: string | null;
+  /** Texto libre para el relleno con IA: resumen profesional, autorización de trabajo, idiomas. */
+  perfil_adicional?: string | null;
   created_at: string;
   updated_at: string;
 }

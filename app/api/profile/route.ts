@@ -51,7 +51,7 @@ export async function PUT(req: NextRequest) {
       ubicacion,
     } = body;
 
-    const payload = {
+    const payload: Record<string, string | null> = {
       user_id: user.id,
       nombre_completo: nombre_completo ? String(nombre_completo).trim() : null,
       telefono: telefono ? String(telefono).trim() : null,
@@ -61,6 +61,11 @@ export async function PUT(req: NextRequest) {
       ubicacion: ubicacion ? String(ubicacion).trim() : null,
       updated_at: new Date().toISOString(),
     };
+    // Solo si viene en el body: así guardar el perfil sigue funcionando en bases sin la migración.
+    if ("perfil_adicional" in body) {
+      const extra = body.perfil_adicional ? String(body.perfil_adicional).trim().slice(0, 4000) : "";
+      payload.perfil_adicional = extra || null;
+    }
 
     const { data, error } = await supabase
       .from("profiles")

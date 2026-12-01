@@ -9,15 +9,15 @@ chrome.runtime.onInstalled.addListener(async (details) => {
     if (!stored.candidateProfile) {
       await chrome.storage.local.set({
         candidateProfile: {
-          fullName: "Santiago Aragón",
-          firstName: "Santiago",
-          lastName: "Aragón",
-          email: "santiagoaragon.sistemas@gmail.com",
+          fullName: "",
+          firstName: "",
+          lastName: "",
+          email: "",
           phone: "",
-          linkedin: "https://linkedin.com/in/santiagoaragonguzman",
-          github: "https://github.com/andresaragon",
+          linkedin: "",
+          github: "",
           portfolio: "",
-          location: "Cali, Colombia",
+          location: "",
           appUrl: "http://localhost:3000"
         }
       });

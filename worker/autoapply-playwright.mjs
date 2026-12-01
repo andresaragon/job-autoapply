@@ -20,19 +20,6 @@ import { pathToFileURL } from "node:url";
 import { GoogleGenAI, Type } from "@google/genai";
 import { z } from "zod";
 
-export const DEFAULT_CANDIDATE_PROFILE =
-  `Nombre: Santiago Andrés Aragón Guzmán
-Email: santiagoaragon.sistemas@gmail.com
-Teléfono: (+57) 317 594 2917
-Ubicación: Cali, Colombia (UTC-5)
-LinkedIn: https://linkedin.com/in/santiagoaragonguzman
-GitHub: https://github.com/andresaragon
-Portafolio: https://andresaragon.github.io
-Perfil: Senior AI & Data Platform Engineer, 5+ años de experiencia profesional en SQL, PL/SQL, Oracle y bases de datos relacionales. Python, FastAPI, dbt, RAG con LLMs locales y frameworks de agentes (LangChain, LangGraph). Inglés profesional (B2).
-Autorización legal EE.UU.: No. Residente en Colombia, disponible para trabajar remotamente como contratista independiente facturado en USD sin requerir visa ni patrocinio.
-Autorización legal Canadá / Ubicación GTA: No. Residente en Colombia, disponible para trabajar remotamente en USD sin requerir patrocinio.
-Autorización legal Colombia: Sí. Legalmente autorizado para trabajar en Colombia.`;
-
 export const GeminiFieldActionSchema = z.object({
   selector: z.string().min(1, "El selector no puede estar vacío"),
   value: z.string(),
@@ -192,11 +179,7 @@ export async function extractEmptyFields(page) {
 /**
  * Construye el prompt estructurado para Gemini con el perfil del candidato y los campos vacíos.
  */
-export function buildGeminiPrompt(
-  emptyFields,
-  meta = {},
-  candidateProfile = DEFAULT_CANDIDATE_PROFILE
-) {
+export function buildGeminiPrompt(emptyFields, meta = {}, candidateProfile = "") {
   const profileText = meta.candidateProfile || candidateProfile;
   const jobInfo =
     meta.jobTitle && meta.jobCompany
@@ -267,16 +250,22 @@ export async function fillRemainingFieldsWithAI(page, meta = {}, deps = {}) {
     return 0;
   }
 
+  // El perfil sale del dueño de la postulación (/api/worker/autofill). Sin él no se rellena:
+  // nunca se usa un perfil fijo, para no postular con datos de otra persona.
+  const candidateProfile = (meta.candidateProfile || "").trim();
+  if (!candidateProfile) {
+    console.warn(
+      "[Worker AI] El dueño de la postulación no tiene perfil completo (nombre). Omitiendo relleno con IA; completa /dashboard/profile."
+    );
+    return 0;
+  }
+
   console.log(
     `[Worker AI] ${emptyFields.length} campos vacíos detectados. Consultando Gemini...`
   );
 
   const model = deps.model || process.env.GEMINI_MODEL || "gemini-2.5-flash";
-  const prompt = buildGeminiPrompt(
-    emptyFields,
-    meta,
-    meta.candidateProfile || DEFAULT_CANDIDATE_PROFILE
-  );
+  const prompt = buildGeminiPrompt(emptyFields, meta, candidateProfile);
 
   let rawJson = "";
   try {

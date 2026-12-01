@@ -138,15 +138,15 @@ document.addEventListener("DOMContentLoaded", async () => {
   async function loadProfile() {
     const data = await chrome.storage.local.get("candidateProfile");
     currentProfile = data.candidateProfile || {
-      fullName: "Santiago Aragón",
-      firstName: "Santiago",
-      lastName: "Aragón",
-      email: "santiagoaragon.sistemas@gmail.com",
+      fullName: "",
+      firstName: "",
+      lastName: "",
+      email: "",
       phone: "",
-      linkedin: "https://linkedin.com/in/santiagoaragonguzman",
-      github: "https://github.com/andresaragon",
+      linkedin: "",
+      github: "",
       portfolio: "",
-      location: "Cali, Colombia",
+      location: "",
       coverLetter: ""
     };
 

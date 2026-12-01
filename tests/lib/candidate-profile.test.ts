@@ -39,9 +39,13 @@ describe("sin datos personales en worker/ ni extension/", () => {
   it.each(fuentes)("%s no contiene correos reales ni teléfonos colombianos", (f) => {
     const txt = readFileSync(f, "utf-8");
     const correos = (txt.match(/[\w.+-]+@[\w-]+\.[\w.]+/g) || []).filter(
-      (c) => !/@(example\.(com|org)|users\.noreply\.github\.com)$/.test(c),
+      (c) => !/@(example\.(com|org)|ejemplo\.com|users\.noreply\.github\.com)$/.test(c),
     );
     expect(correos).toEqual([]);
-    expect(txt).not.toMatch(/\(?\+?57\)?[ -]?3\d{2}[ -]?\d{3}[ -]?\d{4}/);
+    // El placeholder "+57 300 123 4567" está permitido.
+    const telefonos = (txt.match(/\(?\+?57\)?[ -]?3\d{2}[ -]?\d{3}[ -]?\d{4}/g) || []).filter(
+      (t) => t.replace(/\D/g, "") !== "573001234567",
+    );
+    expect(telefonos).toEqual([]);
   });
 });
