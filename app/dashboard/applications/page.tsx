@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
 import type { ApplicationStatus, ApplicationWithJob, AtsAutoFillPayload } from "@/lib/types";
 import CvPdfModal from "@/components/CvPdfModal";
@@ -73,6 +73,8 @@ export default function ApplicationsPage() {
   const [autofillData, setAutofillData] = useState<AtsAutoFillPayload | null>(null);
   const [loadingAutofill, setLoadingAutofill] = useState(false);
   const [copiedPlaywright, setCopiedPlaywright] = useState(false);
+  // Número de la última petición de auto-fill: las respuestas anteriores se descartan.
+  const autofillRequest = useRef(0);
 
   const fetchApplications = useCallback(async () => {
     setLoading(true);
@@ -152,18 +154,21 @@ export default function ApplicationsPage() {
     setLoadingAutofill(true);
     setAutofillData(null);
     setCopiedPlaywright(false);
+    const request = ++autofillRequest.current;
 
     try {
       const res = await fetch(`/api/worker/autofill?application_id=${app.id}`);
       const data = await res.json();
+      if (request !== autofillRequest.current) return;
       if (!res.ok) {
         throw new Error(data.error || "No se pudo preparar el auto-fill");
       }
       setAutofillData(data.payload);
     } catch (err) {
+      if (request !== autofillRequest.current) return;
       alert(err instanceof Error ? err.message : "Error al obtener datos de auto-llenado");
     } finally {
-      setLoadingAutofill(false);
+      if (request === autofillRequest.current) setLoadingAutofill(false);
     }
   }
 
@@ -391,9 +396,10 @@ export default function ApplicationsPage() {
                   {/* Opción prioritaria: la extensión */}
                   <div className="flex flex-col gap-3 rounded-xl border border-emerald-800 bg-emerald-950/30 p-4 text-xs sm:flex-row sm:items-center sm:justify-between">
                     <div>
-                      <p className="font-semibold text-emerald-300">🧩 Recomendado: extensión para Chrome y Edge</p>
+                      <p className="font-semibold text-emerald-300">🧩 Extensión para Chrome y Edge</p>
                       <p className="mt-1 text-slate-300">
-                        Se instala una vez y rellena el formulario desde su botón, sin crear un marcador por oferta.
+                        Se instala una vez y no necesita marcadores. Usa la carta de tu perfil o del tracker,{" "}
+                        <strong>no la generada para esta postulación</strong>.
                       </p>
                     </div>
                     <a
@@ -410,7 +416,8 @@ export default function ApplicationsPage() {
                     <p className="font-semibold text-indigo-300">⚡ Sin extensión: marcador de un clic</p>
                     <ol className="list-decimal space-y-1 pl-4 text-slate-300">
                       <li>
-                        Muestra la barra de marcadores (<kbd className="rounded bg-slate-800 px-1.5 py-0.5 text-[11px]">Ctrl+Shift+B</kbd>) y arrastra este botón hasta ella.
+                        Muestra la barra de marcadores (<kbd className="rounded bg-slate-800 px-1.5 py-0.5 text-[11px]">Ctrl+Shift+B</kbd>; en Mac,{" "}
+                        <kbd className="rounded bg-slate-800 px-1.5 py-0.5 text-[11px]">⌘+Shift+B</kbd>) y arrastra este botón hasta ella.
                       </li>
                       <li>
                         Abre el{" "}
@@ -428,8 +435,9 @@ export default function ApplicationsPage() {
                       </li>
                     </ol>
                     <AutofillBookmarklet script={autofillData.script} company={autofillApp.job_posting?.empresa} />
-                    <p className="text-[11px] text-slate-500">
-                      El marcador guarda tus datos y la carta de esta postulación: sirve solo para esta oferta y puedes borrarlo después.
+                    <p className="text-[11px] text-amber-300">
+                      El marcador guarda tus datos de contacto, tus enlaces y la carta de esta postulación. Si tu navegador sincroniza
+                      marcadores, se copian a tu cuenta y a tus otros dispositivos. Bórralo después de usarlo y no lo crees en un equipo compartido.
                     </p>
                   </div>
 
