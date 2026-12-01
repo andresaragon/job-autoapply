@@ -12,6 +12,7 @@ export default function ProfilePage() {
     github_url: "",
     portafolio_url: "",
     ubicacion: "",
+    perfil_adicional: "",
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -30,6 +31,7 @@ export default function ProfilePage() {
             github_url: data.profile.github_url || "",
             portafolio_url: data.profile.portafolio_url || "",
             ubicacion: data.profile.ubicacion || "",
+            perfil_adicional: data.profile.perfil_adicional || "",
           });
         }
       } catch (err) {
@@ -175,6 +177,20 @@ export default function ProfilePage() {
                 className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
               />
             </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-300">
+              Perfil para formularios (lo usa la IA del worker)
+            </label>
+            <textarea
+              value={profile.perfil_adicional || ""}
+              onChange={(e) => setProfile({ ...profile, perfil_adicional: e.target.value })}
+              maxLength={4000}
+              rows={6}
+              placeholder={"Resumen profesional, años de experiencia, idiomas, autorización de trabajo por país, disponibilidad, expectativa salarial…"}
+              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+            />
           </div>
 
           <div className="pt-3">

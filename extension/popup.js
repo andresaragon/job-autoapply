@@ -138,15 +138,15 @@ document.addEventListener("DOMContentLoaded", async () => {
   async function loadProfile() {
     const data = await chrome.storage.local.get("candidateProfile");
     currentProfile = data.candidateProfile || {
-      fullName: "Santiago Aragón",
-      firstName: "Santiago",
-      lastName: "Aragón",
-      email: "santiagoaragon.sistemas@gmail.com",
+      fullName: "",
+      firstName: "",
+      lastName: "",
+      email: "",
       phone: "",
-      linkedin: "https://linkedin.com/in/santiagoaragonguzman",
-      github: "https://github.com/andresaragon",
+      linkedin: "",
+      github: "",
       portfolio: "",
-      location: "Cali, Colombia",
+      location: "",
       coverLetter: ""
     };
 
@@ -237,6 +237,10 @@ document.addEventListener("DOMContentLoaded", async () => {
       atsBadge.textContent = "Workday";
       atsBadge.classList.add("badge-lever");
       statusText.textContent = "Portal Workday detectado ✓ Listo para rellenar.";
+    } else if (ats === "zohorecruit") {
+      atsBadge.textContent = "Zoho Recruit";
+      atsBadge.classList.add("badge-greenhouse");
+      statusText.textContent = "Portal Zoho Recruit detectado ✓ Listo para rellenar.";
     } else {
       atsBadge.textContent = "Genérico";
       atsBadge.classList.add("badge-neutral");

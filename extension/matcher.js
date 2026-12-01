@@ -18,7 +18,10 @@
   // (minúsculas, sin tildes). El orden importa: la primera que coincide gana.
   const INTENTS = [
     { id: "sponsorship", re: /sponsor|h-?1b|visa status|visa sponsorship|patrocinio/ },
+    { id: "local_auth", re: /(authori[sz]ed|eligible|legally|work authori[sz]ation).*(country of residence|colombia)|autorizad[oa].*(colombia|pais de residencia)/ },
     { id: "us_auth", re: /(authori[sz]ed|eligible|legally).*(work).*(united states|u\.?s\.?a?\b|us\b)|work authori[sz]ation|autorizad[oa].*(trabajar|laborar)/ },
+    { id: "driver_license", re: /driver('?s)? license|licencia de conducir/ },
+    { id: "relocate", re: /willing to relocate|relocation|dispuesto a reubicar/ },
     { id: "based", re: /where are you (based|located)|current location|country of residence|where do you (live|reside)|en que (pais|ciudad) (vives|resides)|ubicacion|^location$|^(location|city|country)\b/ },
     { id: "heard", re: /how did you (hear|find|learn)|where did you (hear|find)|como te enteraste|referral source|^source$/ },
     { id: "contractor", re: /independent contractor|as a contractor|contractor (basis|role|position|agreement)|\b1099\b|contratista/ },
@@ -194,6 +197,7 @@
   const DEFAULT_ANSWERS = [
     ["Where are you based?", "Cali, Colombia (UTC-5)."],
     ["Are you legally authorized to work in the United States?", "No. I'm based in Colombia and would work remotely from Colombia."],
+    ["Are you legally authorized to work in Colombia?", "Yes. I am legally authorized to work in Colombia."],
     ["Will you require visa sponsorship?", "No. I'm applying to work remotely from Colombia, so I wouldn't need a US work visa for this role."],
     [
       "How many years of experience do you have working with Python?",
