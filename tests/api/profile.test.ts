@@ -42,4 +42,16 @@ describe("/api/profile", () => {
     const res = await PUT(makeReq("/p", { method: "PUT", body: {} }));
     expect(res.status).toBe(500);
   });
+
+  it("PUT guarda perfil_adicional recortado y con tope de 4000 caracteres", async () => {
+    await PUT(makeReq("/p", { method: "PUT", body: { perfil_adicional: "  Autorización: Colombia  " } }));
+    expect(h.db.tables.profiles[0].perfil_adicional).toBe("Autorización: Colombia");
+    await PUT(makeReq("/p", { method: "PUT", body: { perfil_adicional: "x".repeat(5000) } }));
+    expect(String(h.db.tables.profiles[0].perfil_adicional)).toHaveLength(4000);
+  });
+
+  it("PUT sin perfil_adicional no envía esa columna (compatible con bases sin migrar)", async () => {
+    await PUT(makeReq("/p", { method: "PUT", body: { nombre_completo: "Ana" } }));
+    expect("perfil_adicional" in h.db.tables.profiles[0]).toBe(false);
+  });
 });

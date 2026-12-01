@@ -10,8 +10,10 @@ import {
   processApplication,
   GeminiFieldActionSchema,
   GeminiResponseSchema,
-  DEFAULT_CANDIDATE_PROFILE,
 } from "../worker/autoapply-playwright.mjs";
+import * as workerModule from "../worker/autoapply-playwright.mjs";
+
+const PERFIL_PRUEBA = "Nombre: Ana Pérez\nEmail: ana@example.com\nUbicación: Medellín, Colombia";
 
 describe("Worker Playwright - CLI Argument Parsing", () => {
   it("parsea correctamente con --appId específico", () => {
@@ -157,11 +159,11 @@ describe("Worker Playwright - Construcción de Prompt para Gemini", () => {
     const prompt = buildGeminiPrompt(
       emptyFields,
       { jobTitle: "Senior Database / AI Engineer", jobCompany: "TechCorp Global" },
-      DEFAULT_CANDIDATE_PROFILE
+      PERFIL_PRUEBA
     );
 
     expect(prompt).toContain("Senior Database / AI Engineer en TechCorp Global");
-    expect(prompt).toContain(DEFAULT_CANDIDATE_PROFILE);
+    expect(prompt).toContain(PERFIL_PRUEBA);
     expect(prompt).toContain("#why_us");
     expect(prompt).toContain("select[name='english_level']");
     expect(prompt).toContain('"b2" (B2)');
@@ -227,7 +229,7 @@ describe("Worker Playwright - Fallback IA y Degradación Controlada (fillRemaini
 
     const filledCount = await fillRemainingFieldsWithAI(
       mockPage,
-      {},
+      { candidateProfile: PERFIL_PRUEBA },
       {
         apiKey: "fake-key",
         client: mockClient,
@@ -260,7 +262,7 @@ describe("Worker Playwright - Fallback IA y Degradación Controlada (fillRemaini
 
     const filledCount = await fillRemainingFieldsWithAI(
       mockPage,
-      {},
+      { candidateProfile: PERFIL_PRUEBA },
       {
         apiKey: "fake-key",
         client: mockClient,
@@ -312,7 +314,7 @@ describe("Worker Playwright - Fallback IA y Degradación Controlada (fillRemaini
 
     const filledCount = await fillRemainingFieldsWithAI(
       mockPage,
-      { jobTitle: "Lead Engineer" },
+      { jobTitle: "Lead Engineer", candidateProfile: PERFIL_PRUEBA },
       {
         apiKey: "fake-key",
         client: mockClient,
@@ -359,7 +361,7 @@ describe("Worker Playwright - Fallback IA y Degradación Controlada (fillRemaini
 
     const filledCount = await fillRemainingFieldsWithAI(
       mockPage,
-      {},
+      { candidateProfile: PERFIL_PRUEBA },
       {
         apiKey: "fake-key",
         client: mockClient,
@@ -457,6 +459,39 @@ describe("Worker Playwright - Consulta de Siguiente Oferta (fetchNextApplication
 
     const nextId = await fetchNextApplication("http://localhost:3000", "secret-token");
     expect(nextId).toBeNull();
+  });
+});
+
+describe("Worker Playwright - Perfil del candidato (sin datos fijos)", () => {
+  it("no exporta un perfil por defecto con datos personales", () => {
+    expect("DEFAULT_CANDIDATE_PROFILE" in workerModule).toBe(false);
+  });
+
+  it("sin perfil del dueño no consulta a Gemini ni rellena nada", async () => {
+    const mockPage = { fill: vi.fn(), selectOption: vi.fn(), evaluate: vi.fn().mockResolvedValue([]) };
+    const generateContent = vi.fn();
+    for (const meta of [{}, { candidateProfile: "" }, { candidateProfile: "   " }]) {
+      const filled = await fillRemainingFieldsWithAI(mockPage, meta, {
+        apiKey: "fake-key",
+        client: { models: { generateContent } },
+        extractFields: vi.fn().mockResolvedValue([{ selector: "#why", tagName: "textarea", type: "textarea", label: "Why?", isSelect: false }]),
+      });
+      expect(filled).toBe(0);
+    }
+    expect(generateContent).not.toHaveBeenCalled();
+    expect(mockPage.fill).not.toHaveBeenCalled();
+  });
+
+  it("usa el perfil que devuelve la API para el prompt de Gemini", async () => {
+    const mockPage = { fill: vi.fn().mockResolvedValue(undefined), selectOption: vi.fn(), evaluate: vi.fn().mockResolvedValue([]) };
+    const generateContent = vi.fn().mockResolvedValue({ text: "[]" });
+    await fillRemainingFieldsWithAI(mockPage, { candidateProfile: PERFIL_PRUEBA }, {
+      apiKey: "fake-key",
+      client: { models: { generateContent } },
+      extractFields: vi.fn().mockResolvedValue([{ selector: "#why", tagName: "textarea", type: "textarea", label: "Why?", isSelect: false }]),
+    });
+    expect(generateContent).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(generateContent.mock.calls[0][0])).toContain("Ana Pérez");
   });
 });
 

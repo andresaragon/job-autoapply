@@ -16,7 +16,10 @@ beforeEach(() => {
       id: "a1", user_id: "u1", cv_generado: "CV", carta_generada: "Carta",
       job_posting: { titulo: "Dev", empresa: "Acme", tipo_ats: "lever", url: "https://jobs.lever.co/acme/1" },
     }],
-    profiles: [{ user_id: "u1", nombre_completo: "Ana Pérez", telefono: "123" }],
+    profiles: [
+      { user_id: "u1", nombre_completo: "Ana Pérez", telefono: "123", ubicacion: "Medellín", perfil_adicional: "Autorización: Colombia" },
+      { user_id: "u2", nombre_completo: "Bruno Díaz", telefono: "456" },
+    ],
   }, { id: "u1", email: "ana@example.com" });
 });
 
@@ -65,5 +68,32 @@ describe("GET /api/worker/autofill", () => {
     vi.stubEnv("NODE_ENV", "production");
     const res = await GET(makeReq("/api/worker/autofill?application_id=a1", { headers: { "x-worker-secret": "" } }));
     expect(res.status).toBe(401);
+  });
+
+  it("devuelve candidateProfile construido con el perfil del dueño (sesión)", async () => {
+    const body = await (await GET(makeReq("/api/worker/autofill?application_id=a1"))).json();
+    expect(body.candidateProfile).toContain("Ana Pérez");
+    expect(body.candidateProfile).toContain("ana@example.com");
+    expect(body.candidateProfile).toContain("Medellín");
+    expect(body.candidateProfile).toContain("Autorización: Colombia");
+  });
+
+  it("worker: cada postulación lleva el perfil de SU dueño, no el de otro usuario", async () => {
+    h.db.tables.applications.push({
+      id: "a2", user_id: "u2", cv_generado: "CV2", carta_generada: "",
+      job_posting: { titulo: "QA", empresa: "Beta", tipo_ats: "lever", url: "https://jobs.lever.co/beta/2" },
+    });
+    h.db.user = null;
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("WORKER_SECRET", "s3cret");
+    const body = await (await GET(makeReq("/api/worker/autofill?application_id=a2", { headers: { "x-worker-secret": "s3cret" } }))).json();
+    expect(body.candidateProfile).toContain("Bruno Díaz");
+    expect(body.candidateProfile).not.toContain("Ana Pérez");
+  });
+
+  it("sin perfil guardado devuelve candidateProfile vacío (el worker no rellena con IA)", async () => {
+    h.db.tables.profiles = [];
+    const body = await (await GET(makeReq("/api/worker/autofill?application_id=a1"))).json();
+    expect(body.candidateProfile).toBe("");
   });
 });
