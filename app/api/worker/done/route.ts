@@ -3,11 +3,15 @@ import { z } from "zod";
 import { createServiceClient } from "@/lib/supabase/server";
 
 const doneSchema = z.object({
-  application_id: z
-    .string()
-    .uuid({ message: "application_id debe ser un UUID válido" }),
+  // z.guid() conserva la validación laxa de zod 3 (z.uuid() de zod 4 exige versión y variante RFC 9562).
+  application_id: z.guid({ message: "application_id debe ser un UUID válido" }),
   locked_at: z
-    .string({ required_error: "locked_at es requerido como fencing token" })
+    .string({
+      error: (iss) =>
+        iss.input === undefined
+          ? "locked_at es requerido como fencing token"
+          : undefined,
+    })
     .min(1, { message: "locked_at no puede estar vacío" }),
 });
 
