@@ -1,7 +1,7 @@
 name: seguridad
 # Fase 1.5 (K09, 2026-12-04). gitleaks BLOQUEA: busca secretos solo en los commits nuevos del PR o del push
 # (el historial anterior queda fuera; un hallazgo aceptado de antes no rompe la CI). La auditoría de dependencias
-# solo AVISA (continue-on-error) hasta la Fase 2.8; después pasa a bloquear.
+# de producción BLOQUEA desde la Fase 2.8 (#10: next 16.5.0 y zod 4, `npm audit --omit=dev` en 0).
 on:
   pull_request:
   push:
@@ -36,7 +36,6 @@ jobs:
 
   dependencias:
     runs-on: ubuntu-latest
-    continue-on-error: true  # aviso hasta la Fase 2.8
     steps:
       - uses: actions/checkout@v4
         with:
