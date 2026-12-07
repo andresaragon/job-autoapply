@@ -2,6 +2,8 @@ name: seguridad
 # Fase 1.5 (K09, 2026-12-04). gitleaks BLOQUEA: busca secretos solo en los commits nuevos del PR o del push
 # (el historial anterior queda fuera; un hallazgo aceptado de antes no rompe la CI). La auditoría de dependencias
 # de producción BLOQUEA desde la Fase 2.8 (#10: next 16.5.0 y zod 4, `npm audit --omit=dev` en 0).
+# Desde 2026-12-05 bloquea también las de desarrollo (`npm audit` completo en 0 tras #11, vitest 5.1.2): una
+# herramienta de desarrollo comprometida corre en la máquina del desarrollador y en la CI.
 on:
   pull_request:
   push:
@@ -40,5 +42,5 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: npm audit (dependencias de producción)
-        run: npm audit --omit=dev --audit-level=high
+      - name: npm audit (producción y desarrollo)
+        run: npm audit --audit-level=high
