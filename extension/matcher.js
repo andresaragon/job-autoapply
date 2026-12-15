@@ -19,14 +19,14 @@
   const INTENTS = [
     { id: "sponsorship", re: /sponsor|h-?1b|visa status|visa sponsorship|patrocinio/ },
     { id: "local_auth", re: /(authori[sz]ed|eligible|legally|work authori[sz]ation).*(country of residence|colombia)|autorizad[oa].*(colombia|pais de residencia)/ },
-    { id: "us_auth", re: /(authori[sz]ed|eligible|legally).*(work).*(united states|u\.?s\.?a?\b|us\b)|work authori[sz]ation|autorizad[oa].*(trabajar|laborar)/ },
+    { id: "us_auth", re: /(authori[sz]ed|eligible|legally).*(work).*(united states|\busa\b|\bu\.s\.|\b(in|for) (the )?us\b)|work authori[sz]ation|autorizad[oa].*(trabajar|laborar)/ },
     { id: "driver_license", re: /driver('?s)? license|licencia de conducir/ },
     { id: "relocate", re: /willing to relocate|relocation|dispuesto a reubicar/ },
     { id: "based", re: /where are you (based|located)|current location|country of residence|where do you (live|reside)|en que (pais|ciudad) (vives|resides)|ubicacion|^location$|^(location|city|country)\b/ },
     { id: "heard", re: /how did you (hear|find|learn)|where did you (hear|find)|como te enteraste|referral source|^source$/ },
     { id: "contractor", re: /independent contractor|as a contractor|contractor (basis|role|position|agreement)|\b1099\b|contratista/ },
     { id: "python_years", re: /(years|anos).*(python)|python.*(years|anos|experience)/ },
-    { id: "sql_years", re: /(years|anos).*(sql|pl\/?sql|oracle|database)|(sql|pl\/?sql|oracle).*(years|anos)/ },
+    { id: "sql_years", re: /(years|anos).*(\bsql\b|\bpl\/?sql\b|\boracle\b)|(\bsql\b|\bpl\/?sql\b|\boracle\b).*(years|anos)/ },
     { id: "consulting", re: /consult(ing|ancy)|agency/ },
     { id: "salary", re: /salary|compensation|pay expectation|expected (rate|pay)|hourly rate|rate expectation|expectativa salarial|aspiracion salarial|tarifa/ },
     { id: "notice", re: /notice period|start date|when can you start|availability to start|earliest start|^availability$|disponibilidad|preaviso/ },
@@ -41,6 +41,13 @@
     { id: "github", re: /github/ },
     { id: "cover_letter", re: /cover letter|carta de presentacion|additional information|anything else/ },
   ];
+
+  // Respuestas que no se pueden aproximar: solo valen si la pregunta es exactamente de ese tipo.
+  const LEGAL = new Set(["sponsorship", "local_auth", "us_auth"]);
+  const STRICT = new Set([...LEGAL, "python_years", "sql_years"]);
+  // Preguntas negadas o que dependen del país del puesto: las contesta la persona.
+  const TRICKY_RE = /\b(not|without)\b|\bsin (patrocinio|visa|autorizacion)\b|\bno (estas|esta|tienes)\b/;
+  const JOB_COUNTRY_RE = /country (where|in which)|country of (this|the) (position|role|job)|pais (donde|en el que)/;
 
   const STOPWORDS = new Set(
     (
@@ -144,6 +151,10 @@
     const labelIntent = detectIntent(label);
     const labelTokens = tokens(label);
     let best = null;
+    const plain = normalize(label);
+    if (LEGAL.has(labelIntent) && (TRICKY_RE.test(plain) || (labelIntent !== "sponsorship" && JOB_COUNTRY_RE.test(plain)))) return null;
+    // "Años con X": sin intención conocida, solo vale una pregunta del tracker idéntica.
+    const minOverlap = /\b(years|anos)\b/.test(plain) ? 1 : 0.6;
 
     for (const item of items) {
       let score = 0;
@@ -151,10 +162,10 @@
       if (labelIntent && item.intent === labelIntent) {
         score = 1;
         reason = `intent:${labelIntent}`;
-      } else {
+      } else if (!STRICT.has(item.intent) && !STRICT.has(labelIntent)) {
         // Además del título, la intención puede venir del cuerpo en el formato "- Etiqueta: …".
         const overlap = overlapScore(labelTokens, item.tokens);
-        if (overlap >= 0.6) {
+        if (overlap >= minOverlap) {
           score = 0.6 + overlap * 0.3;
           reason = `overlap:${overlap.toFixed(2)}`;
         }
@@ -179,9 +190,9 @@
     const yn = yesNoFromAnswer(answer);
     const norm = optionTexts.map(normalize);
     if (yn) {
-      const re = yn === "yes" ? /^(yes|si)\b/ : /^no\b/;
+      // "No, I will require sponsorship" afirma algo más que "no": solo vale el Sí o No a secas.
+      const re = yn === "yes" ? /^(yes|si)\.?$/ : /^no\.?$/;
       const hits = norm.map((o, i) => (re.test(o) ? i : -1)).filter((i) => i >= 0);
-      // Dos opciones del mismo sentido ("No, I will not" / "No, but later"): no se adivina.
       if (hits.length) return hits.length === 1 ? hits[0] : -1;
     }
     // Coincidencia exacta o la opción contenida al inicio de la respuesta (p. ej. "Colombia").
@@ -197,13 +208,12 @@
     const [city, country] = String(location || "").split(",").map((p) => normalize(p).trim());
     if (!city) return -1;
     const norm = optionTexts.map(normalize);
-    // Lever abrevia el país ("COL"). Palabra completa: ni "Colorado" ni "Columbia" cuentan.
-    const names = country === "colombia" ? "colombia|col" : country || city;
-    const re = new RegExp(`(^|[^a-z])(${names})([^a-z]|$)`);
-    const inCountry = norm.map((o, i) => (re.test(o) ? i : -1)).filter((i) => i >= 0);
-    if (inCountry.length === 1) return inCountry[0];
-    const inCity = inCountry.find((i) => norm[i].startsWith(city));
-    return inCity === undefined ? -1 : inCity;
+    // Vale su ciudad en Colombia (Lever abrevia "COL") o la opción que es solo el país.
+    const inColombia = /(^|[^a-z])colombia([^a-z]|$)|,\s*col$/;
+    const isCity = new RegExp(`^${city.replace(/[^a-z ]/g, "")}([^a-z]|$)`);
+    const inCity = norm.findIndex((o) => isCity.test(o) && inColombia.test(o));
+    if (inCity >= 0) return inCity;
+    return norm.findIndex((o) => new RegExp(`^${country || "colombia"}(\\s*\\+\\s*\\d+)?$`).test(o));
   }
 
   /**
@@ -303,7 +313,28 @@
     return null;
   }
 
-  const api = { pickPlace, matchVacante, urlKey, withDefaults, sourceLabel, DEFAULT_ANSWERS, normalize, tokens, detectIntent, parseAnswers, matchQuestion, pickOption, yesNoFromAnswer, parseLimit, stripLimit, PENDING_RE };
+  // Identidad de una oferta: portal, empresa e identificador. null si la URL no es de una oferta concreta.
+  function jobKey(url) {
+    let u;
+    try { u = new URL(url); } catch { return null; }
+    const [company, a, b] = u.pathname.toLowerCase().split("/").filter(Boolean);
+    const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+    if (/^(job-)?boards(\.eu)?\.greenhouse\.io$/.test(u.hostname)) return a === "jobs" && /^\d+$/.test(b) ? `gh/${company}/${b}` : null;
+    if (/^jobs(\.eu)?\.lever\.co$/.test(u.hostname)) return uuid.test(a) ? `lever/${company}/${a}` : null;
+    if (u.hostname === "jobs.ashbyhq.com") return uuid.test(a) ? `ashby/${company}/${a}` : null;
+    return null;
+  }
+
+  // Para entregar datos sin clic: la oferta abierta tiene que ser la del tracker, no una parecida.
+  function matchExact(tabUrl, vacantes) {
+    const key = jobKey(tabUrl);
+    if (!key) return null;
+    return vacantes.find((v) => [v.url]
+      .concat(String(v.notas || "").match(/https?:\/\/[^\s|)"']+/g) || [])
+      .some((link) => jobKey(String(link).replace(/[.,;:]+$/, "")) === key)) || null;
+  }
+
+  const api = { matchExact, pickPlace, matchVacante, urlKey, withDefaults, sourceLabel, DEFAULT_ANSWERS, normalize, tokens, detectIntent, parseAnswers, matchQuestion, pickOption, yesNoFromAnswer, parseLimit, stripLimit, PENDING_RE };
 
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.JobAutoApplyMatcher = api;

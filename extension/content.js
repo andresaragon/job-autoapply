@@ -395,7 +395,8 @@
         targetEl = findFieldByHeuristics(def.keywords);
       }
 
-      if (targetEl) {
+      // Lo que ya tiene texto (de la persona o del portal) no se toca.
+      if (targetEl && clean(targetEl.value) === "") {
         const success = setNativeValue(targetEl, def.value);
         if (success) {
           filledCount++;

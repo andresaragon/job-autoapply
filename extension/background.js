@@ -5,7 +5,7 @@
 importScripts("matcher.js");
 
 // Datos para llenar la página abierta. Solo si la URL es la de una vacante 'propuesta' del tracker
-// (enlace o id de la oferta; el nombre de la empresa no basta): en cualquier otra no se entrega nada.
+// (mismo portal, empresa e identificador de la oferta): en cualquier otra no se entrega nada.
 async function autofillData(url) {
   const s = await chrome.storage.local.get(["candidateProfile", "trackerConfig", "cvFiles", "autoFill"]);
   const tracker = s.trackerConfig || {};
@@ -13,9 +13,9 @@ async function autofillData(url) {
   const res = await fetch(tracker.url, { headers: { "x-autofill-token": tracker.token } });
   if (!res.ok) return { ok: false };
   const { vacantes = [] } = await res.json();
-  const match = self.JobAutoApplyMatcher.matchVacante(url, vacantes);
-  if (!match || !["url", "job-id"].includes(match.reason)) return { ok: false };
-  return { ok: true, profile: s.candidateProfile, vacante: match.vacante, cv: s.cvFiles?.[match.vacante.cv_sugerido] || null };
+  const vacante = self.JobAutoApplyMatcher.matchExact(url, vacantes);
+  if (!vacante) return { ok: false };
+  return { ok: true, profile: s.candidateProfile, vacante, cv: s.cvFiles?.[vacante.cv_sugerido] || null };
 }
 
 chrome.runtime.onInstalled.addListener(async (details) => {

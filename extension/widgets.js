@@ -8,6 +8,8 @@
 (() => {
   if (window.JobAutoApplyWidgets) return;
 
+  // Preguntas que nombran un país o ciudad pero no preguntan dónde vive.
+  const NOT_HOME_RE = /relocat|office|prefer|travel|sponsor|reubic|oficina/i;
   const PLACE_RE = /\b(country|location|city|pa[ií]s|ciudad)\b/i;
   const CV_RE = /resume|(^|[^a-z])cv([^a-z]|$)|curr[ií]cul|hoja de vida/i;
 
@@ -67,7 +69,7 @@
   }
 
   async function fillCombobox(input, question, match, profile, M) {
-    const place = PLACE_RE.test(question);
+    const place = PLACE_RE.test(question) && !NOT_HOME_RE.test(question);
     input.focus();
     click(controlOf(input));
 
@@ -105,7 +107,7 @@
       const question = questionText(input);
       if (!question) continue;
       const match = M.matchQuestion(question, items);
-      const place = PLACE_RE.test(question);
+      const place = PLACE_RE.test(question) && !NOT_HOME_RE.test(question);
       const required = input.required || input.getAttribute("aria-required") === "true";
 
       if (!place && (!match || match.item.pending)) {
@@ -166,7 +168,8 @@
       const buttons = Array.from(box.querySelectorAll(":scope > button"));
       const texts = buttons.map((b) => clean(b.textContent));
       if (buttons.length !== 2 || !texts.includes("No")) continue;
-      const field = box.closest("[class*='fieldEntry'], .field, fieldset") || box.parentElement;
+      const field = box.closest("[class*='fieldEntry'], .field, fieldset");
+      if (!field) continue;
       const label = field.querySelector("label, legend, [class*='question']");
       if (label) groups.push({ box, buttons, texts, label });
     }

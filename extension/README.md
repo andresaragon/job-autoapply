@@ -29,7 +29,8 @@ Extensión de navegador para Google Chrome y Microsoft Edge diseñada para **aut
    - **Nunca envía el formulario.** El clic en *Enviar* (y el CAPTCHA, si aparece) son tuyos.
 
 6. **Llenado automático (v1.2):**
-   - Al abrir en Greenhouse, Lever o Ashby el enlace de una vacante en estado `propuesta`, el formulario se llena solo, sin tocar el popup. La vacante se reconoce por enlace o id de la oferta; el nombre de la empresa no basta.
+   - Al abrir en Greenhouse, Lever o Ashby el enlace de una vacante en estado `propuesta`, el formulario se llena solo, sin tocar el popup. Solo si es la misma oferta (portal, empresa e identificador). No pisa lo que ya esté escrito.
+   - Las preguntas legales negadas o sobre «el país del puesto» se dejan a mano.
    - Elige opciones en desplegables, buscadores de país o ciudad y botones Sí/No. Si no hay una respuesta o hay dos opciones posibles, no elige y deja el campo en naranja.
    - Adjunta el CV que indique `cv_sugerido` (EN/ES). Se guarda una vez en **CV y llenado automático ⚙** (opciones). El portal puede subir el archivo a la empresa antes de que pulses *Enviar*.
    - Se apaga con la casilla de esa misma pantalla.

@@ -15,7 +15,7 @@ const JOB = "https://job-boards.greenhouse.io/acme/jobs/1234567";
 
 const PROFILE = {
   fullName: "Ada Prueba", firstName: "Ada", lastName: "Prueba",
-  email: "ada@example.com", location: "Cali, Colombia",
+  email: "ada@example.com", phone: "+57 300 000 0000", location: "Cali, Colombia",
 };
 const VACANTES = [{
   id: "1", empresa: "Acme", titulo: "Data Engineer", fuente: "greenhouse", cv_sugerido: "ES",
@@ -50,6 +50,7 @@ const state = (page) => page.evaluate(() => {
   const pressed = (q) => document.querySelector(`[data-q="${q}"][aria-pressed="true"]`)?.textContent || "";
   return {
     first: v("first_name").value,
+    phone: v("phone").value,
     contract: single("c_contract"), us: single("c_us"), amb: single("c_amb"), unk: single("c_unk"), country: single("c_country"),
     city: v("c_city").value,
     lever: v("location-input").value,
@@ -86,6 +87,7 @@ try {
   await page.waitForSelector("#job-autoapply-toast", { timeout: 25000 });
   const s = await state(page);
   assert.equal(s.first, "Ada");
+  assert.equal(s.phone, "+1 555 ya escrito", "no pisa lo que ya está escrito");
   assert.equal(s.contract, "Yes", "desplegable con respuesta: queda elegida una opción real");
   assert.equal(s.us, "No", "nunca declara autorización en EE.UU.");
   assert.equal(s.amb, "", "dos opciones posibles: no se adivina");

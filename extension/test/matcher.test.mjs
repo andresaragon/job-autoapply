@@ -180,3 +180,53 @@ test("elige su ciudad en la lista de un portal, nunca otra parecida", () => {
   assert.equal(M.pickPlace(["California, United States", "Cali, Colorado, USA"], "Cali, Colombia"), -1);
   assert.equal(M.pickPlace(["British Columbia", "Colombia+57"], "Cali, Colombia"), 1);
 });
+
+// ---- Hallazgos de la revisión independiente ---------------------------------
+
+const answerFor = (label) => M.matchQuestion(label, M.withDefaults([]))?.item.answer ?? null;
+
+test("preguntas legales dudosas o invertidas se dejan a mano", () => {
+  for (const label of [
+    "Are you legally authorized to work in the country where this position is located?",
+    "Are you NOT authorized to work in the United States?",
+    "Will you be able to work without visa sponsorship?",
+    "Are you eligible to work with us?",
+    "Are you legally authorized to work in Canada?",
+  ]) assert.equal(answerFor(label), null, label);
+  assert.match(answerFor("Are you legally authorized to work in the US?"), /^No/);
+  assert.match(answerFor("Are you authorized to work in the U.S.?"), /^No/);
+  assert.match(answerFor("Will you now or in the future require sponsorship?"), /^No/);
+});
+
+test("un Sí o No que afirma algo más no se elige", () => {
+  const options = ["Yes, I am authorized", "No, I will require sponsorship now or in the future"];
+  assert.equal(M.pickOption(options, "No. I'm based in Colombia."), -1);
+});
+
+test("años con otra tecnología no heredan los de SQL o Python", () => {
+  for (const label of [
+    "How many years of experience do you have with NoSQL databases?",
+    "How many years of experience do you have with PostgreSQL?",
+    "How many years of experience do you have working with Java?",
+  ]) assert.equal(answerFor(label), null, label);
+  assert.match(answerFor("How many years of SQL experience do you have?"), /^5\+/);
+});
+
+test("el llenado automático exige la misma oferta, no algo parecido", () => {
+  const uuid = "0f0e0d0c-aaaa-bbbb-cccc-000000000000";
+  const v = (url, notas = "") => [{ id: "1", empresa: "Acme", url, notas }];
+  const gh = "https://job-boards.greenhouse.io/acme/jobs/91234567";
+  assert.ok(M.matchExact("https://boards.greenhouse.io/acme/jobs/91234567?gh_src=x", v(gh)));
+  assert.equal(M.matchExact("https://job-boards.greenhouse.io/evil/jobs/1234567", v(gh)), null);
+  assert.equal(M.matchExact("https://job-boards.greenhouse.io/evil/jobs/91234567", v(gh)), null);
+  assert.equal(M.matchExact(`https://jobs.ashbyhq.com/otra/${uuid}`, v("https://x.com", "https://jobs.ashbyhq.com")), null);
+  assert.equal(M.matchExact(`https://jobs.lever.co/acme/${uuid}`, v("https://jobs.lever.co/acme")), null);
+  assert.ok(M.matchExact(`https://jobs.lever.co/acme/${uuid}/apply`, v("https://x.com", `Formulario: https://jobs.lever.co/acme/${uuid}, Gap`)));
+});
+
+test("no elige una ciudad que no es la suya", () => {
+  assert.equal(M.pickPlace(["Bogotá, Colombia", "São Paulo, Brazil"], "Cali, Colombia"), -1);
+  assert.equal(M.pickPlace(["Calima, Valle, Colombia", "Cali, Valle, Colombia"], "Cali, Colombia"), 1);
+  assert.equal(M.pickPlace(["Col. Roma Norte, Ciudad de México"], "Cali, Colombia"), -1);
+  assert.equal(M.pickPlace(["Argentina", "Colombia"], "Cali, Colombia"), 1);
+});
