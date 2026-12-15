@@ -95,7 +95,7 @@ try {
   assert.match(fields.q2.value, /^Based in Colombia/);
   ok("q3", "No"); // autorizado en EE.UU.
   ok("q4", "No"); // visa
-  ok("q7", PROFILE.salaryExpectation); // el tracker trae [completar]: se usa el del perfil
+  ok("q7", "USD 3,900/month"); // el tracker trae [completar]: manda el salario fijo (15-dic-2026), no el del perfil
   ok("cover_letter_text", VACANTE.carta);
   ok("q6", "LinkedIn"); // How did you hear about us? — sale de la fuente del tracker
   review("q8"); // driver's license — obligatoria sin respuesta

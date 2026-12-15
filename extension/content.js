@@ -534,7 +534,7 @@
     }
     // Subir hasta el contenedor que agrupa todas las opciones y buscar su etiqueta.
     let node = radios[0].parentElement;
-    for (let i = 0; i < 5 && node; i++) {
+    for (let i = 0; i < 8 && node; i++) {
       if (radios.every((r) => node.contains(r))) {
         const cand = node.querySelector("label:not(:has(input)), legend, [class*='label'], [class*='question']");
         if (cand && !radios.some((r) => cand.contains(r)) && clean(cand.textContent)) return clean(cand.textContent);

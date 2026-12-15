@@ -16,6 +16,7 @@ const JOB = "https://job-boards.greenhouse.io/acme/jobs/1234567";
 const PROFILE = {
   fullName: "Ada Prueba", firstName: "Ada", lastName: "Prueba",
   email: "ada@example.com", phone: "+57 300 000 0000", location: "Cali, Colombia",
+  diversity: { pronouns: "They/them" }, // valor de prueba: los pronombres salen del perfil local
 };
 const VACANTES = [{
   id: "1", empresa: "Acme", titulo: "Data Engineer", fuente: "greenhouse", cv_sugerido: "ES",
@@ -58,6 +59,8 @@ const state = (page) => page.evaluate(() => {
     orangeAmb: orange(v("c_amb")), orangeUnk: orange(v("c_unk")),
     sponsor: pressed("sponsor"), product: pressed("product"),
     consent: v("consent").checked,
+    promo: v("promo").checked,
+    pronouns: [...document.querySelectorAll("input[name=pronouns]")].filter((b) => b.checked).map((b) => b.value).join(),
     resume: [...v("resume").files].map((f) => f.name).join(),
     cover: v("cover_letter").files.length,
     submits: window.__submits, sendClicks: window.__sendClicks,
@@ -99,7 +102,9 @@ try {
   assert.equal(s.lever, "Cali, Valle del Cauca, COL", "ubicación elegida de la lista, no solo escrita");
   assert.equal(s.sponsor, "No");
   assert.equal(s.product, "", "botón Sí/No sin respuesta: no se toca");
-  assert.equal(s.consent, false, "nunca marca consentimientos");
+  assert.equal(s.consent, true, "marca el consentimiento de datos para postular");
+  assert.equal(s.promo, false, "nunca marca el de publicidad");
+  assert.equal(s.pronouns, "They/them", "grupo de casillas con el título a seis niveles (Lever): marca solo la del perfil");
   assert.equal(s.resume, "cv-es.pdf", "adjunta el CV que sugiere el tracker");
   assert.equal(s.cover, 0, "el CV no va en otros adjuntos");
   assert.equal(s.submits, 0, "nunca envía el formulario");
