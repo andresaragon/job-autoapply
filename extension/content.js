@@ -588,6 +588,7 @@
     const extras = [
       ["What is your salary expectation?", profile && profile.salaryExpectation],
       ["How did you hear about us?", M.sourceLabel(vacante && vacante.fuente)],
+      ...M.fixedExtras(new Date()),
     ];
     return M.withDefaults(M.parseAnswers(raw), extras);
   }
@@ -624,8 +625,9 @@
         continue;
       }
 
+      const answer = M.answerFor(item, question);
       if (isSelect) {
-        const idx = M.pickOption(Array.from(el.options).map((o) => o.textContent), item.answer);
+        const idx = M.pickOption(Array.from(el.options).map((o) => o.textContent), answer);
         if (idx < 0) {
           markForReview(el);
           result.review.push(question);
@@ -640,13 +642,13 @@
       }
 
       const max = Number(el.getAttribute("maxlength")) || (item.limit && item.limit.max) || 0;
-      if (max > 0 && item.answer.length > max) {
+      if (max > 0 && answer.length > max) {
         // Nunca recortar: una respuesta cortada a la mitad es peor que un campo vacío.
         markForReview(el);
-        result.review.push(`${question} (respuesta de ${item.answer.length} > ${max} caracteres)`);
+        result.review.push(`${question} (respuesta de ${answer.length} > ${max} caracteres)`);
         continue;
       }
-      if (setNativeValue(el, item.answer)) {
+      if (setNativeValue(el, answer)) {
         result.filled.push(question);
         filledEls.push({ el, label: question });
       }

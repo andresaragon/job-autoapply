@@ -33,7 +33,12 @@
     { id: "employer", re: /company where you (currently )?(work|are working)|name of (the |your )?(current )?(employer|company)|current (employer|company)|empresa actual|empleador actual/ },
     { id: "consulting", re: /consult(ing|ancy)|agency/ },
     { id: "salary", re: /salary|compensation|pay expectation|expected (rate|pay)|hourly rate|rate expectation|expectativa salarial|aspiracion salarial|tarifa/ },
-    { id: "notice", re: /notice period|start date|when can you start|when (will|can) you (be available|start)|available to (start|begin)|availability to start|earliest start|fecha de inicio|^availability$|disponibilidad|preaviso/ },
+    // Fecha concreta de inicio (se contesta con una fecha) frente a preaviso/disponibilidad (texto libre).
+    { id: "start_date", re: /start date|when can you start|when (will|can) you (be available|start)|available to (start|begin)|availability to start|earliest start|fecha de inicio/ },
+    { id: "notice", re: /notice period|^availability$|disponibilidad|preaviso/ },
+    // Declaraciones: solo valen si la pregunta es exactamente de ese tipo.
+    { id: "relatives", re: /(relatives|acquaintances|family members|familiares|parientes).*(work|employ|trabaj)/ },
+    { id: "accessibility", re: /accessib|accommodation|reasonable adjustment/ },
     { id: "why_company", re: /why (do you want|are you interested|.*interested in)|why (join|work)|what (drew|attracts)|por que te interesa|por que quieres/ },
     { id: "excites", re: /what (kind of )?work excites|what excites you|que te motiva/ },
     { id: "hardest_bug", re: /hardest bug|toughest bug|most difficult (bug|problem)|tracked down/ },
@@ -48,7 +53,7 @@
 
   // Respuestas que no se pueden aproximar: solo valen si la pregunta es exactamente de ese tipo.
   const LEGAL = new Set(["sponsorship", "local_auth", "us_auth", "work_auth"]);
-  const STRICT = new Set([...LEGAL, "python_years", "sql_years"]);
+  const STRICT = new Set([...LEGAL, "python_years", "sql_years", "relatives", "accessibility"]);
   // Preguntas negadas o que dependen del país del puesto: las contesta la persona.
   const TRICKY_RE = /\b(not|without)\b|\bsin (patrocinio|visa|autorizacion)\b|\bno (estas|esta|tienes)\b/;
   const JOB_COUNTRY_RE = /country (where|in which|you are applying|you're applying)|country of (this|the) (position|role|job)|pais (donde|en el que)/;
@@ -237,6 +242,7 @@
       "I don't have professional Python experience yet; I've used it in personal projects (a text-to-SQL RAG system with local LLMs, data work with Pandas/NumPy). My professional experience is 5+ years in SQL and PL/SQL/Oracle.",
     ],
     ["How many years of experience do you have with SQL?", "5+ years, professionally (SQL, PL/SQL, Oracle)."],
+    ["What is the name of your current employer?", "Open Intelligence"],
     ["Are you comfortable working as an independent contractor?", "Yes. I'm open to working as an independent contractor, paid in USD."],
   ].map(([q, a]) => makeItem(q, a, null));
 
@@ -265,15 +271,43 @@
    */
   function withDefaults(items, extras = []) {
     let result = items.slice();
-    for (const [q, a] of extras) {
+    for (const [q, a, alt] of extras) {
       if (!a) continue;
       const extra = makeItem(q, a, null);
+      if (alt) extra.alt = alt;
       if (!extra.intent || extra.pending) continue;
       if (result.some((i) => i.intent === extra.intent && !i.pending)) continue;
       result = result.filter((i) => i.intent !== extra.intent).concat(extra);
     }
     const have = new Set(result.map((i) => i.intent).filter(Boolean));
     return result.concat(DEFAULT_ANSWERS.filter((d) => !have.has(d.intent)));
+  }
+
+  // Fecha de hoy + 1 mes (preaviso de Santiago) como DD/MM/AAAA; el día se ajusta al fin de mes.
+  function startDate(now) {
+    const y = now.getFullYear();
+    const m = now.getMonth() + 1;
+    const lastDay = new Date(y, m + 1, 0).getDate();
+    const d = new Date(y, m, Math.min(now.getDate(), lastDay));
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+  }
+
+  // Respuestas que no cambian de una vacante a otra y que el tracker deja como [COMPLETAR].
+  // Decididas por Santiago (2026-12-15). Salario: 3.900 USD; en COP ≈ 3.494 COP/USD (15-dic-2026), redondeado.
+  function fixedExtras(now = new Date()) {
+    return [
+      ["What is your salary expectation?", "USD 3,900/month", { cop: "COP 13,600,000/month" }],
+      ["Availability start date", startDate(now)],
+      ["Do you have relatives or acquaintances working at the company?", "No"],
+      ["Do you require any type of accessibility?", "I do not require any accessibility"],
+    ];
+  }
+
+  // Respuesta a poner en un campo concreto: el salario cambia de moneda según lo que pida la etiqueta.
+  function answerFor(item, label) {
+    if (item.alt && item.alt.cop && /\bcop\b|peso|colombian/.test(normalize(label))) return item.alt.cop;
+    return item.answer;
   }
 
   function slug(text) {
@@ -340,7 +374,7 @@
       .some((link) => jobKey(String(link).replace(/[.,;:]+$/, "")) === key)) || null;
   }
 
-  const api = { matchExact, pickPlace, matchVacante, urlKey, withDefaults, sourceLabel, DEFAULT_ANSWERS, normalize, tokens, detectIntent, parseAnswers, matchQuestion, pickOption, yesNoFromAnswer, parseLimit, stripLimit, PENDING_RE };
+  const api = { fixedExtras, answerFor, matchExact, pickPlace, matchVacante, urlKey, withDefaults, sourceLabel, DEFAULT_ANSWERS, normalize, tokens, detectIntent, parseAnswers, matchQuestion, pickOption, yesNoFromAnswer, parseLimit, stripLimit, PENDING_RE };
 
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.JobAutoApplyMatcher = api;

@@ -277,3 +277,84 @@ test("la empresa actual no se confunde con otras preguntas", () => {
   assert.equal(M.matchQuestion("Why do you want to work at our company?", items), null);
   assert.equal(M.matchQuestion("Do you have any relatives who currently work at CI&T?", items)?.item.pending ?? true, true);
 });
+
+// Datos fijos de Santiago (15-dic-2026): cubren los [COMPLETAR] que se repiten en cada vacante.
+const TRACKER_PENDIENTES = `### Availability start date ✱ (DD/MM/AAAA)
+[COMPLETAR: fecha concreta]
+
+### Relatives, close friends, or acquaintances working at CI&T ✱ (Yes/No)
+[COMPLETAR: Sí/No]
+
+### Accessibility needs ✱
+[COMPLETAR: elige tú]
+
+### Salary expectation ✱ (bruto, en pesos colombianos)
+[COMPLETAR: expectativa en COP]
+
+### Gender identity / LGBTQIAP+ / Ethnic self-declaration / Disability (opcionales)
+A tu criterio (puedes elegir "Prefer not to say").`;
+
+function conFijos(now = new Date(2026, 11, 15)) {
+  return M.withDefaults(M.parseAnswers(TRACKER_PENDIENTES), M.fixedExtras(now));
+}
+
+test("fecha de inicio = hoy + 1 mes, con el día ajustado al fin de mes", () => {
+  const dia = (d) => M.fixedExtras(d).find(([q]) => /start date/i.test(q))[1];
+  assert.equal(dia(new Date(2026, 11, 15)), "15/01/2027");
+  assert.equal(dia(new Date(2026, 0, 31)), "28/02/2026");
+  assert.equal(dia(new Date(2028, 0, 31)), "29/02/2028");
+  assert.equal(dia(new Date(2026, 11, 31)), "31/01/2027");
+});
+
+test("los datos fijos reemplazan los [COMPLETAR] del tracker", () => {
+  const items = conFijos();
+  const ask = (label) => M.matchQuestion(label, items);
+
+  const inicio = ask("When will you be available to start working with us? (DD/MM/AAAA)");
+  assert.equal(inicio.item.pending, false);
+  assert.equal(inicio.item.answer, "15/01/2027");
+
+  const familiares = ask("Do you have any relatives (such as parents, in-laws), close friends, or acquaintances who currently work at CI&T?");
+  assert.equal(familiares.item.pending, false);
+  assert.equal(familiares.item.answer, "No");
+  assert.equal(M.pickOption(["Yes", "No"], familiares.item.answer), 1);
+
+  const acceso = ask("Do you require any type of accessibility for the selection process and/or in your daily life?");
+  assert.equal(acceso.item.pending, false);
+  assert.equal(acceso.item.answer, "I do not require any accessibility");
+  assert.equal(M.pickOption(["I require some accessibility", "I do not require any accessibility"], acceso.item.answer), 1);
+});
+
+test("el encabezado opcional de discapacidad/género no se cuela como respuesta de accesibilidad", () => {
+  const items = conFijos();
+  const acceso = M.matchQuestion("Do you require any type of accessibility?", items);
+  assert.doesNotMatch(acceso.item.answer, /criterio/i);
+  assert.equal(M.matchQuestion("Disability status", items)?.item.answer ?? null, null);
+});
+
+test("el salario sale en USD o en COP según lo que pida el campo", () => {
+  const items = conFijos();
+  const usd = M.matchQuestion("What is your salary expectation?", items);
+  assert.equal(M.answerFor(usd.item, "What is your salary expectation?"), "USD 3,900/month");
+  for (const label of ["Expectativa salarial en pesos colombianos", "Salary expectation (COP)", "Desired salary in Colombian pesos"]) {
+    const m = M.matchQuestion(label, items);
+    assert.equal(M.answerFor(m.item, label), "COP 13,600,000/month", label);
+  }
+});
+
+test("el salario del perfil manda sobre el fijo", () => {
+  const items = M.withDefaults(M.parseAnswers(TRACKER_PENDIENTES), [["What is your salary expectation?", "USD 4,200/month"], ...M.fixedExtras(new Date(2026, 11, 15))]);
+  const m = M.matchQuestion("What is your salary expectation?", items);
+  assert.equal(M.answerFor(m.item, "What is your salary expectation?"), "USD 4,200/month");
+});
+
+test("«notice period» no recibe una fecha", () => {
+  const items = conFijos();
+  const m = M.matchQuestion("What is your notice period?", items);
+  assert.ok(!m || m.item.answer !== "15/01/2027");
+});
+
+test("la empresa actual tiene respuesta por defecto", () => {
+  const m = M.matchQuestion("What is the name of your current employer?", M.withDefaults([], []));
+  assert.equal(m.item.answer, "Open Intelligence");
+});
