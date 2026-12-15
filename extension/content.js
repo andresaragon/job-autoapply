@@ -696,10 +696,33 @@
       result.filled.push(question);
     }
 
+    // Grupos de casillas (p. ej. pronombres en Lever): se marca la opción que corresponde a la respuesta.
+    const boxGroups = new Map();
+    for (const b of getAllInputs()) {
+      if ((b.getAttribute("type") || "").toLowerCase() !== "checkbox" || !b.name || b.disabled || !isVisible(b)) continue;
+      if (!boxGroups.has(b.name)) boxGroups.set(b.name, []);
+      boxGroups.get(b.name).push(b);
+    }
+    for (const group of boxGroups.values()) {
+      if (group.length < 2 || group.some((b) => b.checked)) continue;
+      const question = radioGroupQuestion(group);
+      const match = question && M.matchQuestion(question, items);
+      if (!match || match.item.pending || match.item.skip) continue;
+      const idx = M.pickOption(group.map(radioOptionText), match.item.answer);
+      if (idx < 0) {
+        markRadioGroup(group);
+        result.review.push(question);
+        continue;
+      }
+      group[idx].click();
+      result.filled.push(question);
+    }
+
     // Casillas de consentimiento de datos para postular. Las de publicidad (ofertas futuras, redes,
     // teléfono) no se marcan: M.isDataConsent las descarta.
     for (const box of getAllInputs()) {
       if ((box.getAttribute("type") || "").toLowerCase() !== "checkbox" || box.checked || box.disabled || !isVisible(box)) continue;
+      if (box.name && boxGroups.get(box.name)?.length > 1) continue; // ya tratadas como grupo
       const text = radioOptionText(box) || questionText(box);
       if (!text || !M.isDataConsent(text)) continue;
       box.click();

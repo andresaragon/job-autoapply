@@ -36,6 +36,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const inputLocation = document.getElementById("input-location");
   const inputSalary = document.getElementById("input-salary");
   const inputDiv = {
+    pronouns: document.getElementById("input-div-pronouns"),
     gender: document.getElementById("input-div-gender"),
     lgbtq: document.getElementById("input-div-lgbtq"),
     ethnicity: document.getElementById("input-div-ethnicity"),

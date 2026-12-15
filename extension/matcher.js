@@ -42,6 +42,7 @@
     { id: "accessibility", re: /accessib/ },
     // Autodeclaración de diversidad (siempre opcional y siempre con respuesta fija de Santiago).
     { id: "gender_identity", re: /gender identity|identidad de genero/ },
+    { id: "pronouns", re: /pronouns|pronombres/ },
     { id: "lgbtq", re: /lgbt/ },
     { id: "ethnicity", re: /self-?declare|ethnic|etnic|autodeclar/ },
     { id: "disability", re: /person with disabilit|persona con discapacidad|have a disability|disability status/ },
@@ -61,7 +62,7 @@
 
   // Respuestas que no se pueden aproximar: solo valen si la pregunta es exactamente de ese tipo.
   const LEGAL = new Set(["sponsorship", "local_auth", "us_auth", "work_auth"]);
-  const STRICT = new Set([...LEGAL, "python_years", "sql_years", "relatives", "accessibility", "consent", "gender_identity", "lgbtq", "ethnicity", "disability"]);
+  const STRICT = new Set([...LEGAL, "python_years", "sql_years", "relatives", "accessibility", "consent", "pronouns", "gender_identity", "lgbtq", "ethnicity", "disability"]);
   // Preguntas negadas o que dependen del país del puesto: las contesta la persona.
   const TRICKY_RE = /\b(not|without)\b|\bsin (patrocinio|visa|autorizacion)\b|\bno (estas|esta|tienes)\b/;
   const JOB_COUNTRY_RE = /country (where|in which|you are applying|you're applying)|country of (this|the) (position|role|job)|pais (donde|en el que)/;
@@ -322,6 +323,7 @@
       ["Availability start date", startDate(now)],
       ["Do you have relatives or acquaintances working at the company?", "No"],
       ["Do you require any type of accessibility?", "I do not require any accessibility"],
+      ["What are your pronouns?", d.pronouns],
       ["Would you like to tell us your gender identity?", d.gender],
       ["Are you part of the LGBTQIAP+ community?", d.lgbtq],
       ["How would you self-declare your ethnic background?", d.ethnicity],

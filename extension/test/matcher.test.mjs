@@ -454,3 +454,22 @@ test("sin datos de diversidad en el perfil no se responde nada (ni queda el «A 
 test("el tipo de discapacidad («si aplica») se deja vacío", () => {
   assert.equal(M.matchQuestion("If applicable, please tell us what type of disability you have:", conDiv()), null);
 });
+
+// Pronombres (casillas de Lever): salen del tracker o, si no, del perfil local.
+const PRONOMBRES = ["He/him", "She/her", "They/them", "Xe/xem", "Ze/hir", "Ey/em", "Hir/hir", "Fae/faer", "Hu/hu"];
+
+test("pronombres: el tracker manda y elige una sola casilla, aunque la respuesta lleve una nota", () => {
+  const items = M.withDefaults(M.parseAnswers(`### Pronouns (opcional)
+He/him (el banco dice He/His; este formulario solo ofrece He/him)`), M.fixedExtras(new Date(2026, 11, 15), {}));
+  const m = M.matchQuestion("Pronouns", items);
+  assert.ok(m, "sin match para Pronouns");
+  assert.equal(PRONOMBRES[M.pickOption(PRONOMBRES, M.answerFor(m.item, "Pronouns"))], "He/him");
+});
+
+test("pronombres: sin respuesta del tracker se usan los del perfil local; sin ninguno no se marca nada", () => {
+  const conPerfil = M.withDefaults([], M.fixedExtras(new Date(2026, 11, 15), { diversity: { pronouns: "They/them" } }));
+  const m = M.matchQuestion("Pronouns", conPerfil);
+  assert.equal(PRONOMBRES[M.pickOption(PRONOMBRES, m.item.answer)], "They/them");
+  const sin = M.withDefaults([], M.fixedExtras(new Date(2026, 11, 15), {}));
+  assert.equal(M.matchQuestion("Pronouns", sin), null);
+});
