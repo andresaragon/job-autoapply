@@ -14,6 +14,15 @@ previa="$(sql < checks/20261214_simulacion_vencer.sql | grep '^vencer|' | sort)"
 sql < migrations/20261214_empleo_digest.sql
 sql < migrations/20261214_empleo_digest.sql   # repetible
 sql < tests/empleo_digest.test.sql
+# 20261215: estado 'postular_solicitada'. Antes de aplicarla, el estado nuevo se rechaza; la simulación es de solo lectura.
+if sql -c "update empleo.vacantes set estado = 'postular_solicitada' where empresa = 'p-baja'" >/dev/null 2>&1; then echo "el estado ya existía"; exit 1; fi
+sim="$(sql < checks/20261215_simulacion_postular_solicitada.sql)"
+echo "$sim" | grep -qx 'fuera_de_lista|filas|0' || { echo "simulación 20261215: filas fuera de lista"; exit 1; }
+echo "$sim" | grep -qx 'check_compuesto|cantidad|0' || { echo "simulación 20261215: CHECK compuesto"; exit 1; }
+echo "$sim" | grep -qx 'ya_aplicada|postular_solicitada en el CHECK actual|false' || { echo "simulación 20261215: ya aplicada"; exit 1; }
+sql < migrations/20261215_postular_solicitada.sql
+sql < migrations/20261215_postular_solicitada.sql   # repetible
+sql < tests/postular_solicitada.test.sql
 # Un CHECK compuesto sobre `estado` (DDL real sin verificar) debe abortar la migración entera.
 docker exec "$c" psql -h 127.0.0.1 -U postgres -qc 'create database compuesto' >/dev/null
 sed '/^create role/d' tests/fixture.sql | sql -d compuesto
@@ -26,4 +35,10 @@ sed '/^create role/d' tests/fixture.sql | sql -d duenos
 sql -d duenos -c "create role duenio nologin; grant usage on schema empleo to duenio; alter table empleo.vacantes owner to duenio"
 sql -d duenos < migrations/20261214_empleo_digest.sql >/dev/null 2>&1
 sql -d duenos -c "set role duenio; select * from empleo.vencer_vacantes(false); select * from empleo.top_del_dia" >/dev/null || { echo "el dueño de la tabla no puede usar la función o la vista"; exit 1; }
+# 20261215 también aborta ante un CHECK compuesto y deja el CHECK anterior en su sitio.
+docker exec "$c" psql -h 127.0.0.1 -U postgres -qc 'create database compuesto2' >/dev/null
+sed '/^create role/d' tests/fixture.sql | sql -d compuesto2
+sql -d compuesto2 -c "alter table empleo.vacantes add constraint otro check (estado <> 'x' or url is not null)"
+if sql -d compuesto2 < migrations/20261215_postular_solicitada.sql >/dev/null 2>&1; then echo "20261215 debió abortar"; exit 1; fi
+[ "$(sql -d compuesto2 -c "select count(*) from pg_constraint where conrelid='empleo.vacantes'::regclass and conname='vacantes_estado_check'")" = 1 ] || { echo "20261215 dejó la tabla sin su CHECK"; exit 1; }
 echo OK
