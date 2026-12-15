@@ -1,0 +1,688 @@
+{
+  "id": "EmpleoDigest0001",
+  "name": "empleo-digest-telegram",
+  "active": false,
+  "nodes": [
+    {
+      "id": "cronlunvie1900",
+      "name": "Cron lun-vie 19:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 19 * * 1-5"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "postgresvencervacantes",
+      "name": "Postgres · Vencer vacantes",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select estado_anterior, cantidad from empleo.vencer_vacantes(false)",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_PG__",
+          "name": "Supabase (session pooler)"
+        }
+      }
+    },
+    {
+      "id": "postgrestopdeldía",
+      "name": "Postgres · Top del día",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select id, empresa, titulo, encaje, cv_sugerido, url, notas from empleo.top_del_dia order by encaje desc nulls last, creado_en desc, id desc",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_PG__",
+          "name": "Supabase (session pooler)"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "codearmarmensajes",
+      "name": "Code · Armar mensajes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Todo lo que viene de la oferta es dato: se escapa y nunca se interpreta.\nconst CHAT = '__TELEGRAM_CHAT_ID__';\nconst esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst corto = (s, n) => Array.from(String(s ?? '').trim()).slice(0, n).join('');\nconst filas = $input.all().map((i) => i.json).filter((f) => f.id);\nif (!filas.length) return [{ json: { chat_id: CHAT, texto: 'Hoy no hay propuestas pendientes.' } }];\nreturn filas.map((f) => {\n  const notas = String(f.notas ?? '');\n  const form = /Formulario:\\s*(https:\\/\\/[^\\s|<>\"')]+)/i.exec(notas)?.[1];\n  const enlace = form ?? (/^https:\\/\\/[^\\s<>\"]+$/i.test(String(f.url ?? '')) ? f.url : null);\n  const gap = /(?:gap|brecha)(?:\\s+principal)?\\s*:\\s*([^|\\n]+)/i.exec(notas)?.[1];\n  const texto = [\n    `<b>${esc(corto(f.empresa, 150))}</b> — ${esc(corto(f.titulo, 200))}`,\n    `Encaje: ${f.encaje == null ? 'sin dato' : esc(f.encaje) + '/100'}`,\n    `CV sugerido: ${esc(corto(f.cv_sugerido || 'sin dato', 150))}`,\n    gap ? `Gap: ${esc(corto(gap, 500))}` : `Notas: ${esc(corto(notas.replace(/Formulario:\\s*\\S+/gi, '') || 'sin dato', 300))}`,\n    enlace ? `Formulario: ${esc(enlace)}` : 'Formulario: sin enlace https',\n  ].join('\\n');\n  return { json: { chat_id: CHAT, id: String(f.id), texto } };\n});"
+      }
+    },
+    {
+      "id": "ifesunavacante",
+      "name": "IF · ¿Es una vacante?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "hay-id",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "telegramvacante",
+      "name": "Telegram · Vacante",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        -100
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.texto }}",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        },
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "📋 Respuestas",
+                    "additionalFields": {
+                      "callback_data": "=resp:{{ $json.id }}"
+                    }
+                  },
+                  {
+                    "text": "✅ Postulé",
+                    "additionalFields": {
+                      "callback_data": "=post:{{ $json.id }}"
+                    }
+                  },
+                  {
+                    "text": "❌ Descartar",
+                    "additionalFields": {
+                      "callback_data": "=desc:{{ $json.id }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "__CRED_TELEGRAM__",
+          "name": "Telegram Bot (empleo)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "telegramsinpropuestas",
+      "name": "Telegram · Sin propuestas",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        100
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.texto }}",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "__CRED_TELEGRAM__",
+          "name": "Telegram Bot (empleo)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "telegrambotones",
+      "name": "Telegram · Botones",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        400
+      ],
+      "parameters": {
+        "updates": [
+          "callback_query"
+        ],
+        "additionalFields": {
+          "chatIds": "__TELEGRAM_CHAT_ID__",
+          "userIds": "__TELEGRAM_CHAT_ID__"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "__CRED_TELEGRAM__",
+          "name": "Telegram Bot (empleo)"
+        }
+      },
+      "webhookId": "empleo-digest-telegram-botones"
+    },
+    {
+      "id": "codevalidarcallback",
+      "name": "Code · Validar callback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        400
+      ],
+      "parameters": {
+        "jsCode": "// Solo callbacks del dueño, con forma exacta accion:id. Todo lo demás se ignora.\nconst CHAT = '__TELEGRAM_CHAT_ID__';\nconst q = $input.first().json.callback_query;\nif (!q || String(q.from?.id) !== CHAT || String(q.message?.chat?.id) !== CHAT) return [];\nconst m = /^(resp|post|desc):([1-9][0-9]{0,15})$/.exec(String(q.data ?? ''));\nif (!m) return [];\nreturn [{ json: { accion: m[1], id: m[2], cqId: String(q.id) } }];"
+      }
+    },
+    {
+      "id": "telegramconfirmartoque",
+      "name": "Telegram · Confirmar toque",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        440,
+        400
+      ],
+      "parameters": {
+        "resource": "callback",
+        "operation": "answerQuery",
+        "queryId": "={{ $json.cqId }}",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "__CRED_TELEGRAM__",
+          "name": "Telegram Bot (empleo)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "switchacción",
+      "name": "Switch · Acción",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        660,
+        400
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "r-resp",
+                    "leftValue": "={{ $('Code · Validar callback').first().json.accion }}",
+                    "rightValue": "resp",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "r-post",
+                    "leftValue": "={{ $('Code · Validar callback').first().json.accion }}",
+                    "rightValue": "post",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "r-desc",
+                    "leftValue": "={{ $('Code · Validar callback').first().json.accion }}",
+                    "rightValue": "desc",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "postgresleerrespuestas",
+      "name": "Postgres · Leer respuestas",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        880,
+        260
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select empresa, titulo, carta, respuestas_sugeridas from empleo.vacantes where id = $1::bigint",
+        "options": {
+          "queryReplacement": "={{ [$('Code · Validar callback').first().json.id] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_PG__",
+          "name": "Supabase (session pooler)"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "postgresmarcarpostulada",
+      "name": "Postgres · Marcar postulada",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        880,
+        420
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with u as (update empleo.vacantes set estado = 'postulada', fecha_postulacion = (now() at time zone 'America/Bogota')::date, fecha_seguimiento = (now() at time zone 'America/Bogota')::date + 7, actualizado_en = now(), notas = concat_ws(' | ', nullif(notas, ''), 'Postulada desde Telegram (' || (now() at time zone 'America/Bogota')::date || ').') where id = $1::bigint and estado in ('propuesta', 'nueva', 'vencida') returning empresa) select count(*)::int as cambiadas, max(empresa) as empresa from u",
+        "options": {
+          "queryReplacement": "={{ [$('Code · Validar callback').first().json.id] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_PG__",
+          "name": "Supabase (session pooler)"
+        }
+      }
+    },
+    {
+      "id": "postgresdescartar",
+      "name": "Postgres · Descartar",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        880,
+        580
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with u as (update empleo.vacantes set estado = 'descartada_por_mi', actualizado_en = now(), notas = concat_ws(' | ', nullif(notas, ''), 'Descartada desde Telegram (' || (now() at time zone 'America/Bogota')::date || ').') where id = $1::bigint and estado in ('propuesta', 'nueva', 'vencida') returning empresa) select count(*)::int as cambiadas, max(empresa) as empresa from u",
+        "options": {
+          "queryReplacement": "={{ [$('Code · Validar callback').first().json.id] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_PG__",
+          "name": "Supabase (session pooler)"
+        }
+      }
+    },
+    {
+      "id": "codepartirrespuestas",
+      "name": "Code · Partir respuestas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        260
+      ],
+      "parameters": {
+        "jsCode": "const CHAT = '__TELEGRAM_CHAT_ID__';\nconst esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst v = $input.first().json;\nconst msg = (texto) => ({ json: { chat_id: CHAT, texto } });\nif (v.empresa === undefined) return [msg('Esa vacante no existe.')];\nconst cuerpo = [\n  v.respuestas_sugeridas && `RESPUESTAS\\n${v.respuestas_sugeridas}`,\n  v.carta && `CARTA\\n${v.carta}`,\n].filter(Boolean).join('\\n\\n');\nif (!cuerpo) return [msg(`${esc(v.empresa)}: no tiene respuestas ni carta guardadas.`)];\nlet resto = `${v.empresa} — ${v.titulo}\\n\\n${cuerpo}`;\nconst MAX = 4000; // Telegram admite 4096 caracteres ya interpretados\nconst trozos = [];\nwhile (resto.length > MAX) {\n  let corte = resto.lastIndexOf('\\n', MAX);\n  if (corte < MAX / 2) corte = MAX;\n  const c = resto.charCodeAt(corte - 1);\n  if (c >= 0xd800 && c <= 0xdbff) corte -= 1; // no partir un emoji\n  trozos.push(resto.slice(0, corte));\n  resto = resto.slice(corte).replace(/^\\n+/, '');\n}\nif (resto) trozos.push(resto);\nreturn trozos.map((t) => msg(esc(t)));"
+      }
+    },
+    {
+      "id": "codeconfirmar",
+      "name": "Code · Confirmar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        500
+      ],
+      "parameters": {
+        "jsCode": "const CHAT = '__TELEGRAM_CHAT_ID__';\nconst esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst { accion, id } = $('Code · Validar callback').first().json;\nconst r = $input.first().json;\nlet texto = `Sin cambios: la vacante ${id} no existe o ya estaba resuelta.`;\nif (Number(r.cambiadas) === 1) {\n  texto = accion === 'post'\n    ? `✅ Postulada: ${esc(r.empresa)}. Seguimiento en 7 días.`\n    : `❌ Descartada: ${esc(r.empresa)}.`;\n}\nreturn [{ json: { chat_id: CHAT, texto } }];"
+      }
+    },
+    {
+      "id": "telegramrespuestas",
+      "name": "Telegram · Respuestas",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1320,
+        260
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.texto }}",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "__CRED_TELEGRAM__",
+          "name": "Telegram Bot (empleo)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "telegramconfirmación",
+      "name": "Telegram · Confirmación",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1320,
+        500
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.texto }}",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "__CRED_TELEGRAM__",
+          "name": "Telegram Bot (empleo)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "Cron lun-vie 19:00": {
+      "main": [
+        [
+          {
+            "node": "Postgres · Vencer vacantes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres · Vencer vacantes": {
+      "main": [
+        [
+          {
+            "node": "Postgres · Top del día",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres · Top del día": {
+      "main": [
+        [
+          {
+            "node": "Code · Armar mensajes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code · Armar mensajes": {
+      "main": [
+        [
+          {
+            "node": "IF · ¿Es una vacante?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF · ¿Es una vacante?": {
+      "main": [
+        [
+          {
+            "node": "Telegram · Vacante",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Telegram · Sin propuestas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram · Botones": {
+      "main": [
+        [
+          {
+            "node": "Code · Validar callback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code · Validar callback": {
+      "main": [
+        [
+          {
+            "node": "Telegram · Confirmar toque",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram · Confirmar toque": {
+      "main": [
+        [
+          {
+            "node": "Switch · Acción",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch · Acción": {
+      "main": [
+        [
+          {
+            "node": "Postgres · Leer respuestas",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Postgres · Marcar postulada",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Postgres · Descartar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres · Leer respuestas": {
+      "main": [
+        [
+          {
+            "node": "Code · Partir respuestas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code · Partir respuestas": {
+      "main": [
+        [
+          {
+            "node": "Telegram · Respuestas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres · Marcar postulada": {
+      "main": [
+        [
+          {
+            "node": "Code · Confirmar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres · Descartar": {
+      "main": [
+        [
+          {
+            "node": "Code · Confirmar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code · Confirmar": {
+      "main": [
+        [
+          {
+            "node": "Telegram · Confirmación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Bogota",
+    "errorWorkflow": "AvisoErroresN8n1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  }
+}

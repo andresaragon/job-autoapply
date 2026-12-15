@@ -18,62 +18,18 @@ describe("n8n Workflow — Job Scout Daily con Gemini Search Grounding", () => {
     expect(typeof workflow.connections).toBe("object");
   });
 
-  it("contiene los 13 nodos especificados con sus tipos correctos", () => {
-    const expectedNodes = [
-      { name: "Cron Diario 19:00 COT", type: "n8n-nodes-base.scheduleTrigger" },
-      {
-        name: "Webhook · Disparo Manual / Externo",
-        type: "n8n-nodes-base.webhook",
-      },
-      {
-        name: "IF · ¿Webhook Autenticado?",
-        type: "n8n-nodes-base.if",
-      },
-      {
-        name: "Respond to Webhook · 200 OK",
-        type: "n8n-nodes-base.respondToWebhook",
-      },
-      {
-        name: "Respond to Webhook · 401 Unauthorized",
-        type: "n8n-nodes-base.respondToWebhook",
-      },
-      {
-        name: "Gemini · Búsqueda con Google Search Grounding",
-        type: "n8n-nodes-base.httpRequest",
-      },
-      {
-        name: "Gemini · Extracción Estructurada JSON",
-        type: "n8n-nodes-base.httpRequest",
-      },
-      {
-        name: "Code · Normalización y Whitelist ATS",
-        type: "n8n-nodes-base.code",
-      },
-      {
-        name: "HTTP · Validar Enlace ATS Activo",
-        type: "n8n-nodes-base.httpRequest",
-      },
-      { name: "IF · ¿Enlace Activo HTTP 200?", type: "n8n-nodes-base.if" },
-      {
-        name: "Supabase · Upsert en job_postings",
-        type: "n8n-nodes-base.httpRequest",
-      },
-      { name: "IF · ¿Vacante Recién Insertada?", type: "n8n-nodes-base.if" },
-      {
-        name: "Supabase · Encolar en applications",
-        type: "n8n-nodes-base.httpRequest",
-      },
-    ];
-
-    expect(workflow.nodes.length).toBe(expectedNodes.length);
-
-    for (const exp of expectedNodes) {
-      const found = workflow.nodes.find(
-        (n: { name: string; type: string }) => n.name === exp.name
-      );
-      expect(found, `Nodo no encontrado: ${exp.name}`).toBeDefined();
-      expect(found.type).toBe(exp.type);
-    }
+  it("contiene solo los 7 nodos del flujo hacia empleo.vacantes, inactivo y sin webhook", () => {
+    expect(workflow.nodes.map((n: { name: string }) => n.name).sort()).toEqual([
+      "Code · Normalización y Whitelist ATS",
+      "Cron Diario 19:00 COT",
+      "Gemini · Búsqueda con Google Search Grounding",
+      "Gemini · Extracción Estructurada JSON",
+      "HTTP · Validar Enlace ATS Activo",
+      "IF · ¿Enlace Activo HTTP 200?",
+      "Postgres · Insertar en empleo.vacantes",
+    ]);
+    expect(workflow.active).toBe(false);
+    expect(rawJson).not.toMatch(/job_postings|\/rest\/v1|applications|\$env/);
   });
 
   it("garantiza consistencia e integridad referencial en todas las conexiones", () => {
@@ -100,117 +56,37 @@ describe("n8n Workflow — Job Scout Daily con Gemini Search Grounding", () => {
     }
   });
 
-  it("soporta doble trigger hacia Gemini Search con autenticación de webhook protegida", () => {
-    // 1. Cron dispara directamente a Gemini Search
-    const cronConn = workflow.connections["Cron Diario 19:00 COT"]?.main?.[0];
-    expect(cronConn).toBeDefined();
-    expect(cronConn[0].node).toBe("Gemini · Búsqueda con Google Search Grounding");
-
-    // 2. Webhook debe pasar primero por el nodo IF de autenticación
-    const webhookConn =
-      workflow.connections["Webhook · Disparo Manual / Externo"]?.main?.[0];
-    expect(webhookConn).toBeDefined();
-    expect(webhookConn[0].node).toBe("IF · ¿Webhook Autenticado?");
-
-    // 3. Nodo IF rutea a 200 en éxito y a 401 explícito en fallo
-    const ifAuthTrue =
-      workflow.connections["IF · ¿Webhook Autenticado?"]?.main?.[0];
-    expect(ifAuthTrue).toBeDefined();
-    expect(ifAuthTrue[0].node).toBe("Respond to Webhook · 200 OK");
-
-    const ifAuthFalse =
-      workflow.connections["IF · ¿Webhook Autenticado?"]?.main?.[1];
-    expect(ifAuthFalse).toBeDefined();
-    expect(ifAuthFalse[0].node).toBe("Respond to Webhook · 401 Unauthorized");
-
-    // 4. Respond 200 continúa la ejecución hacia Gemini Search
-    const respond200Conn =
-      workflow.connections["Respond to Webhook · 200 OK"]?.main?.[0];
-    expect(respond200Conn).toBeDefined();
-    expect(respond200Conn[0].node).toBe(
-      "Gemini · Búsqueda con Google Search Grounding"
-    );
-
-    // 5. Parámetros del webhook y de la respuesta 401
-    const webhookNode = workflow.nodes.find(
-      (n: { name: string }) => n.name === "Webhook · Disparo Manual / Externo"
-    );
-    expect(webhookNode).toBeDefined();
-    expect(webhookNode.type).toBe("n8n-nodes-base.webhook");
-    expect(webhookNode.parameters.httpMethod).toBe("POST");
-    expect(webhookNode.parameters.path).toBe("job-scout-trigger");
-    expect(webhookNode.parameters.responseMode).toBe("responseNode");
-
-    const node401 = workflow.nodes.find(
-      (n: { name: string }) => n.name === "Respond to Webhook · 401 Unauthorized"
-    );
-    expect(node401).toBeDefined();
-    expect(node401.parameters.options?.responseCode).toBe(401);
-
-    // 6. Configuración estricta de validación del secreto en el IF
-    const ifAuthNode = workflow.nodes.find(
-      (n: { name: string }) => n.name === "IF · ¿Webhook Autenticado?"
-    );
-    expect(ifAuthNode).toBeDefined();
-    const authCond = ifAuthNode.parameters.conditions.string[0];
-    expect(authCond.value1).toContain("x-scout-secret");
-    expect(authCond.value2).toContain("$env.WORKER_SECRET");
-  });
-
-  it("cumple la regla de blindaje de secretos (cero credenciales o URLs reales hardcodeadas)", () => {
-    // 1. Prohibido API keys de Google AI Studio (formato AIzaSy...)
-    const geminiKeyRegex = /AIza[0-9A-Za-z-_]{35}/;
-    expect(geminiKeyRegex.test(rawJson)).toBe(false);
-
-    // 2. Prohibido JWTs / Supabase service role keys (formato eyJ...)
-    const jwtRegex = /eyJ[a-zA-Z0-9_-]{10,}\.eyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}/;
-    expect(jwtRegex.test(rawJson)).toBe(false);
-
-    // 3. Prohibido URLs reales de Supabase en producción
-    const supabaseUrlRegex = /https:\/\/[a-z0-9]{15,}\.supabase\.co/;
-    expect(supabaseUrlRegex.test(rawJson)).toBe(false);
-
-    // 4. Asegurar que usa las variables $env.* exigidas
-    expect(rawJson).toContain("$env.GEMINI_API_KEY");
-    expect(rawJson).toContain("$env.SUPABASE_URL");
-    expect(rawJson).toContain("$env.SUPABASE_SERVICE_ROLE_KEY");
-    expect(rawJson).toContain("$env.SANTIAGO_USER_ID");
-
-    // 5. Verificar que el README tampoco expone secretos reales
-    const rawReadme = readFileSync(README_PATH, "utf-8");
-    expect(geminiKeyRegex.test(rawReadme)).toBe(false);
-    expect(jwtRegex.test(rawReadme)).toBe(false);
-    expect(supabaseUrlRegex.test(rawReadme)).toBe(false);
-  });
-
-  it("envía la clave de Gemini por header x-goog-api-key y no por query param", () => {
-    const geminiNodes = workflow.nodes.filter(
-      (n: { name: string }) =>
-        n.name.includes("Gemini · Búsqueda") || n.name.includes("Gemini · Extracción")
-    );
-    expect(geminiNodes.length).toBe(2);
-
-    for (const node of geminiNodes) {
-      expect(node.parameters.url).not.toContain("?key=");
-      expect(node.parameters.url).not.toContain("GEMINI_API_KEY");
-      const headers = node.parameters.headerParameters?.parameters || [];
-      const keyHeader = headers.find(
-        (h: { name: string; value: string }) => h.name === "x-goog-api-key"
-      );
-      expect(keyHeader).toBeDefined();
-      expect(keyHeader.value).toContain("$env.GEMINI_API_KEY");
+  it("usa credenciales de n8n para la clave de Gemini (header) y la base, sin secretos en el JSON", () => {
+    expect(rawJson).not.toMatch(/AIza[0-9A-Za-z-_]{35}|eyJ[\w-]{10,}\.|supabase\.co/);
+    expect(readFileSync(README_PATH, "utf-8")).not.toMatch(/AIza[0-9A-Za-z-_]{35}|eyJ[\w-]{10,}\./);
+    const gemini = workflow.nodes.filter((n: { name: string }) => n.name.startsWith("Gemini"));
+    expect(gemini).toHaveLength(2);
+    for (const n of gemini) {
+      expect(n.parameters.url).not.toContain("key=");
+      expect(n.parameters.url).not.toContain("gemini-2.5");
+      expect(n.parameters.genericAuthType).toBe("httpHeaderAuth");
+      expect(n.credentials.httpHeaderAuth.id).toBe("__CRED_GEMINI__");
+      expect(n.parameters.jsonBody).toMatch(/^=\{\{ JSON\.stringify\(/);
     }
   });
 
-  it("configura validación HTTP con fullResponse activo y sin seguir redirecciones (anti-SSRF)", () => {
-    const httpNode = workflow.nodes.find(
-      (n: { name: string }) => n.name === "HTTP · Validar Enlace ATS Activo"
-    );
-    expect(httpNode).toBeDefined();
-    expect(httpNode.parameters.options?.followRedirects).toBe(false);
-    expect(
-      httpNode.parameters.options?.response?.response?.fullResponse
-    ).toBe(true);
+  it("inserta en empleo.vacantes parametrizado y solo si la url no existe", () => {
+    const n = workflow.nodes.find((x: { type: string }) => x.type === "n8n-nodes-base.postgres");
+    const q = n.parameters.query as string;
+    expect(q).toContain("insert into empleo.vacantes");
+    expect(q).toContain("where not exists");
+    expect(q).toContain("'nueva'");
+    expect(q).toContain("'sin_confirmar'");
+    expect(q).not.toContain("{{");
+    expect(n.parameters.options.queryReplacement).toMatch(/^=\{\{ \[.*\] \}\}$/);
+  });
+
+  it("no sigue redirecciones con la clave que HTTP Request 4.2 sí lee (anti-SSRF)", () => {
+    const http = workflow.nodes.filter((n: { type: string }) => n.type === "n8n-nodes-base.httpRequest");
+    expect(http).toHaveLength(3);
+    for (const n of http) expect(n.parameters.options.redirect.redirect.followRedirects).toBe(false);
+    const validar = http.find((n: { name: string }) => n.name === "HTTP · Validar Enlace ATS Activo");
+    expect(validar.parameters.options.response.response.fullResponse).toBe(true);
   });
 
   it("evalúa estrictamente statusCode 200 sin fallbacks permisivos", () => {
@@ -218,9 +94,11 @@ describe("n8n Workflow — Job Scout Daily con Gemini Search Grounding", () => {
       (n: { name: string }) => n.name === "IF · ¿Enlace Activo HTTP 200?"
     );
     expect(ifNode).toBeDefined();
-    const cond = ifNode.parameters.conditions.number[0];
-    expect(cond.value1).toBe("={{ $json.statusCode }}");
-    expect(cond.value2).toBe(200);
+    const [cond, extra] = ifNode.parameters.conditions.conditions;
+    expect(extra).toBeUndefined();
+    expect(cond.leftValue).toBe("={{ $json.statusCode }}");
+    expect(cond.rightValue).toBe(200);
+    expect(cond.operator).toEqual({ type: "number", operation: "equals" });
   });
 
   describe("Lógica de Normalización y Whitelist ATS (Nodo Code)", () => {
@@ -251,8 +129,9 @@ describe("n8n Workflow — Job Scout Daily con Gemini Search Grounding", () => {
       };
 
       // Ejecutar la función simulando n8n
-      const fn = new Function("$input", jsCode);
-      return fn($input) as Array<{
+      // El task runner de n8n 2.x no expone `URL`: se oculta para reproducirlo.
+      const fn = new Function("$input", "URL", jsCode);
+      return fn($input, undefined) as Array<{
         json: {
           fuente: string;
           titulo: string;
@@ -326,7 +205,7 @@ describe("n8n Workflow — Job Scout Daily con Gemini Search Grounding", () => {
       expect(gh).toBeDefined();
       expect(gh?.url).toBe("https://boards.greenhouse.io/databasecorp/jobs/12345");
       expect(gh?.tipo_ats).toBe("greenhouse");
-      expect(gh?.fuente).toBe("gemini_scout");
+      expect(gh?.fuente).toBe("gemini-scout");
       expect(gh?.remoto).toBe(true);
       expect(gh?.fecha_publicacion).toBeDefined();
 
@@ -343,6 +222,18 @@ describe("n8n Workflow — Job Scout Daily con Gemini Search Grounding", () => {
       expect(ashby?.url).toBe("https://jobs.ashbyhq.com/ashbyclient/5544-abc");
       expect(ashby?.tipo_ats).toBe("ashby");
       expect(ashby?.remoto).toBe(true);
+    });
+
+    it("exige https, sin credenciales ni puerto, y no repite url", () => {
+      const j = (url: string) => ({ titulo: "t", empresa: "e", url, remoto: true });
+      const r = runCodeNode(JSON.stringify([
+        j("http://jobs.lever.co/a/1"), j("ftp://jobs.lever.co/a/2"), j("https://u:p@jobs.lever.co/a/3"),
+        j("https://jobs.lever.co:8443/a/4"), j("https://jobs.lever.co\\@evil.com/a/6"), j("https://evil.com?.lever.co/a"), j("https://evil.com#.lever.co"),
+        j("https://jobs.lever.co/a/5/?x=1"), j("https://jobs.lever.co/a/5"),
+        { titulo: "t", empresa: "e", url: "https://jobs.lever.co/a/sin-remoto" },
+        { titulo: "t", empresa: "e", url: "https://jobs.lever.co/a/texto", remoto: "false" },
+      ]));
+      expect(r.map((x) => x.json.url)).toEqual(["https://jobs.lever.co/a/5"]);
     });
 
     it("maneja de forma segura JSON corrupto, respuestas nulas o vacías sin arrojar error", () => {
