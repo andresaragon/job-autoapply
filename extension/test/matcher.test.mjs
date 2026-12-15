@@ -230,3 +230,19 @@ test("no elige una ciudad que no es la suya", () => {
   assert.equal(M.pickPlace(["Col. Roma Norte, Ciudad de México"], "Cali, Colombia"), -1);
   assert.equal(M.pickPlace(["Argentina", "Colombia"], "Cali, Colombia"), 1);
 });
+
+test("autorización para trabajar sin país no se responde con la de EE.UU.", () => {
+  for (const label of [
+    "Do you have valid work authorization for the country you are applying in?",
+    "Do you have work authorization?",
+    "¿Estás legalmente autorizado para trabajar?",
+    "Are you authorized to work in the country you're applying to?",
+  ]) assert.equal(answerFor(label), null, label);
+  assert.match(answerFor("Do you have US work authorization?"), /^No/);
+  assert.match(answerFor("Do you have work authorization in the United States?"), /^No/);
+  assert.match(answerFor("¿Estás autorizado para trabajar en Estados Unidos?"), /^No/);
+});
+
+test("el país es la última parte de la ubicación del perfil", () => {
+  assert.equal(M.pickPlace(["Argentina", "Colombia"], "Cali, Valle del Cauca, Colombia"), 1);
+});

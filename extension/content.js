@@ -682,7 +682,7 @@
   }
 
   const CV_NOTES = {
-    adjuntado: "CV adjuntado: comprueba que sea el correcto",
+    adjuntado: "CV adjuntado: comprueba que sea el correcto y lo que el portal sacó de él",
     "sin-cv": "Falta guardar tu CV en las opciones de la extensión: adjúntalo a mano",
     "sin-campo": "No encontré dónde va el CV: adjúntalo a mano"
   };
@@ -699,7 +699,7 @@
   async function doFillAll(profile, vacante, cv) {
     if (!profile) return { success: false, error: "Perfil de candidato no provisto" };
     const widgets = window.JobAutoApplyWidgets;
-    // El CV va primero: algunos portales rellenan campos al leerlo y después se corrigen.
+    // El CV va primero: si el portal rellena campos al leerlo, esos se respetan (la persona los revisa).
     let cvStatus = null;
     if (widgets && vacante) {
       cvStatus = widgets.attachCv(cv);

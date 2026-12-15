@@ -19,7 +19,9 @@
   const INTENTS = [
     { id: "sponsorship", re: /sponsor|h-?1b|visa status|visa sponsorship|patrocinio/ },
     { id: "local_auth", re: /(authori[sz]ed|eligible|legally|work authori[sz]ation).*(country of residence|colombia)|autorizad[oa].*(colombia|pais de residencia)/ },
-    { id: "us_auth", re: /(authori[sz]ed|eligible|legally).*(work).*(united states|\busa\b|\bu\.s\.|\b(in|for) (the )?us\b)|work authori[sz]ation|autorizad[oa].*(trabajar|laborar)/ },
+    { id: "us_auth", re: /(authori[sz]ed|eligible|legally).*(work).*(united states|\busa\b|\bu\.s\.|\b(in|for) (the )?us\b)|work authori[sz]ation.*(united states|\busa\b|\bu\.s\.|in (the )?us\b)|(united states|\busa?\b|\bu\.s\.) work authori[sz]ation|autorizad[oa].*(trabajar|laborar).*(estados unidos|ee\.? ?uu)/ },
+    // Sin país nombrado no hay respuesta por defecto: la contesta la persona.
+    { id: "work_auth", re: /work authori[sz]ation|autorizad[oa].*(trabajar|laborar)/ },
     { id: "driver_license", re: /driver('?s)? license|licencia de conducir/ },
     { id: "relocate", re: /willing to relocate|relocation|dispuesto a reubicar/ },
     { id: "based", re: /where are you (based|located)|current location|country of residence|where do you (live|reside)|en que (pais|ciudad) (vives|resides)|ubicacion|^location$|^(location|city|country)\b/ },
@@ -43,11 +45,11 @@
   ];
 
   // Respuestas que no se pueden aproximar: solo valen si la pregunta es exactamente de ese tipo.
-  const LEGAL = new Set(["sponsorship", "local_auth", "us_auth"]);
+  const LEGAL = new Set(["sponsorship", "local_auth", "us_auth", "work_auth"]);
   const STRICT = new Set([...LEGAL, "python_years", "sql_years"]);
   // Preguntas negadas o que dependen del país del puesto: las contesta la persona.
   const TRICKY_RE = /\b(not|without)\b|\bsin (patrocinio|visa|autorizacion)\b|\bno (estas|esta|tienes)\b/;
-  const JOB_COUNTRY_RE = /country (where|in which)|country of (this|the) (position|role|job)|pais (donde|en el que)/;
+  const JOB_COUNTRY_RE = /country (where|in which|you are applying|you're applying)|country of (this|the) (position|role|job)|pais (donde|en el que)/;
 
   const STOPWORDS = new Set(
     (
@@ -205,7 +207,9 @@
    * Para listas de países o ciudades: la única opción de Colombia o, si hay varias, la de su ciudad.
    */
   function pickPlace(optionTexts, location) {
-    const [city, country] = String(location || "").split(",").map((p) => normalize(p).trim());
+    const parts = String(location || "").split(",").map((p) => normalize(p).trim());
+    const city = parts[0];
+    const country = parts.length > 1 ? parts[parts.length - 1] : "";
     if (!city) return -1;
     const norm = optionTexts.map(normalize);
     // Vale su ciudad en Colombia (Lever abrevia "COL") o la opción que es solo el país.
