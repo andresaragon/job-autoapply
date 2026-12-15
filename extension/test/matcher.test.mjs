@@ -342,10 +342,38 @@ test("el salario sale en USD o en COP según lo que pida el campo", () => {
   }
 });
 
-test("el salario del perfil manda sobre el fijo", () => {
-  const items = M.withDefaults(M.parseAnswers(TRACKER_PENDIENTES), [["What is your salary expectation?", "USD 4,200/month"], ...M.fixedExtras(new Date(2026, 11, 15))]);
-  const m = M.matchQuestion("What is your salary expectation?", items);
-  assert.equal(M.answerFor(m.item, "What is your salary expectation?"), "USD 4,200/month");
+test("el salario fijo manda sobre el del perfil (un USD del perfil no puede ir a un campo en pesos)", () => {
+  const items = M.withDefaults(M.parseAnswers(TRACKER_PENDIENTES), [...M.fixedExtras(new Date(2026, 11, 15)), ["What is your salary expectation?", "USD 4000/month, negotiable"]]);
+  const label = "What is your salary expectation? (please inform the gross amount in Colombian Pesos)";
+  const m = M.matchQuestion(label, items);
+  assert.equal(M.answerFor(m.item, label), "COP 13,600,000/month");
+});
+
+const NIVELES = [
+  "Select...",
+  "Basic. Example: I understand basic sentences and can introduce myself.",
+  "Intermediate I. Example: I can participate in meetings, but I partially understand what has been said.",
+  "Intermediate II. Example: I can participate in meetings and discuss topics with the support of colleagues.",
+  "Advanced. Example: I can actively participate in conversations about familiar topics.",
+  "Proficient. Example: I can lead discussions, provide detailed explanations, and negotiate effectively.",
+];
+
+test("elige la opción que empieza por la respuesta (nivel de idioma de CI&T)", () => {
+  assert.equal(M.pickOption(NIVELES, "Advanced  (tu nivel es B2/C1; si la descripción de \"Advanced\" no te encaja, elige la más cercana)"), 4);
+  assert.equal(M.pickOption(NIVELES, "Proficient (nativo)"), 5);
+  assert.equal(M.pickOption(NIVELES, "Advanced"), 4);
+});
+
+test("no adivina cuando la respuesta corta cuadra con varias opciones o con ninguna", () => {
+  assert.equal(M.pickOption(NIVELES, "Intermediate"), -1); // I y II
+  assert.equal(M.pickOption(NIVELES, "Native"), -1);
+  assert.equal(M.pickOption(["Remote", "Remote-first hybrid"], "Remote"), 0); // la exacta gana
+});
+
+test("la pregunta de discapacidad no recibe la respuesta de accesibilidad", () => {
+  const items = conFijos();
+  const m = M.matchQuestion("To understand better your necessities or any accommodations you need for our process & interviews, we would like to know if you are a person with disabilities?", items);
+  assert.equal(m, null);
 });
 
 test("«notice period» no recibe una fecha", () => {

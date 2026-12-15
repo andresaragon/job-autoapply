@@ -38,7 +38,7 @@
     { id: "notice", re: /notice period|^availability$|disponibilidad|preaviso/ },
     // Declaraciones: solo valen si la pregunta es exactamente de ese tipo.
     { id: "relatives", re: /(relatives|acquaintances|family members|familiares|parientes).*(work|employ|trabaj)/ },
-    { id: "accessibility", re: /accessib|accommodation|reasonable adjustment/ },
+    { id: "accessibility", re: /accessib/ },
     { id: "why_company", re: /why (do you want|are you interested|.*interested in)|why (join|work)|what (drew|attracts)|por que te interesa|por que quieres/ },
     { id: "excites", re: /what (kind of )?work excites|what excites you|que te motiva/ },
     { id: "hardest_bug", re: /hardest bug|toughest bug|most difficult (bug|problem)|tracked down/ },
@@ -207,7 +207,15 @@
     // Coincidencia exacta o la opción contenida al inicio de la respuesta (p. ej. "Colombia").
     const na = normalize(answer);
     const exact = norm.findIndex((o) => o && (o === na || na.startsWith(o + " ") || na.startsWith(o + ",")));
-    return exact >= 0 ? exact : -1;
+    if (exact >= 0) return exact;
+    // Opciones largas ("Advanced. Example: …") frente a una respuesta corta con nota entre paréntesis:
+    // vale la opción que empieza por la respuesta (sin la nota), si es una sola.
+    const head = normalize(String(answer).replace(/\([^)]*\)/g, " "));
+    if (head.length < 3) return -1;
+    const starts = norm
+      .map((o, i) => (o.startsWith(head) && !/[a-z0-9]/.test(o.charAt(head.length) || "") ? i : -1))
+      .filter((i) => i >= 0);
+    return starts.length === 1 ? starts[0] : -1;
   }
 
   /**
