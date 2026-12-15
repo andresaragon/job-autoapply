@@ -15,6 +15,10 @@ union all
 select 'restriccion', conname, pg_get_constraintdef(oid)
   from pg_constraint where conrelid = 'empleo.vacantes'::regclass
 union all
+select 'acceso', 'dueño de la tabla (debe ser el usuario de la credencial de n8n)', pg_get_userbyid(relowner)
+       || case when relrowsecurity then ' · RLS activo' else ' · sin RLS' end
+  from pg_class where oid = 'empleo.vacantes'::regclass
+union all
 select 'notas', 'con Encaje N/100', count(*)::text from v where notas ~ 'Encaje: [0-9]{1,3}/100'
 union all
 select 'notas', 'con Formulario:', count(*)::text from v where notas ~* 'Formulario:\s*https://'

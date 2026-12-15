@@ -14,4 +14,10 @@ previa="$(sql < checks/20261214_simulacion_vencer.sql | grep '^vencer|' | sort)"
 sql < migrations/20261214_empleo_digest.sql
 sql < migrations/20261214_empleo_digest.sql   # repetible
 sql < tests/empleo_digest.test.sql
+# Un CHECK compuesto sobre `estado` (DDL real sin verificar) debe abortar la migración entera.
+docker exec "$c" psql -h 127.0.0.1 -U postgres -qc 'create database compuesto' >/dev/null
+sed '/^create role/d' tests/fixture.sql | sql -d compuesto
+sql -d compuesto -c "alter table empleo.vacantes add constraint otro check (estado <> 'x' or url is not null)"
+if sql -d compuesto < migrations/20261214_empleo_digest.sql >/dev/null 2>&1; then echo "debió abortar"; exit 1; fi
+[ "$(sql -d compuesto -c "select count(*) from information_schema.columns where table_schema='empleo' and column_name='encaje'")" = 0 ] || { echo "quedó a medias"; exit 1; }
 echo OK

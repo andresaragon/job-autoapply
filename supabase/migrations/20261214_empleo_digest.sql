@@ -16,6 +16,14 @@ begin
   loop
     execute format('alter table empleo.vacantes drop constraint %I', c.conname);
   end loop;
+  -- Otro CHECK que también mire `estado` podría rechazar 'vencida': abortar y revisarlo a mano.
+  for c in
+    select k.conname from pg_constraint k
+      join pg_attribute a on a.attrelid = k.conrelid and a.attname = 'estado'
+     where k.conrelid = 'empleo.vacantes'::regclass and k.contype = 'c' and a.attnum = any (k.conkey)
+  loop
+    raise exception 'CHECK compuesto sobre estado: % (revisar antes de migrar)', c.conname;
+  end loop;
 end $$;
 
 alter table empleo.vacantes add constraint vacantes_estado_check check (estado in

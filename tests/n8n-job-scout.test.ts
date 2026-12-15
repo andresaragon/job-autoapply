@@ -230,6 +230,8 @@ describe("n8n Workflow — Job Scout Daily con Gemini Search Grounding", () => {
         j("http://jobs.lever.co/a/1"), j("ftp://jobs.lever.co/a/2"), j("https://u:p@jobs.lever.co/a/3"),
         j("https://jobs.lever.co:8443/a/4"), j("https://jobs.lever.co\\@evil.com/a/6"), j("https://evil.com?.lever.co/a"), j("https://evil.com#.lever.co"),
         j("https://jobs.lever.co/a/5/?x=1"), j("https://jobs.lever.co/a/5"),
+        { titulo: "t", empresa: "e", url: "https://jobs.lever.co/a/sin-remoto" },
+        { titulo: "t", empresa: "e", url: "https://jobs.lever.co/a/texto", remoto: "false" },
       ]));
       expect(r.map((x) => x.json.url)).toEqual(["https://jobs.lever.co/a/5"]);
     });
