@@ -20,4 +20,10 @@ sed '/^create role/d' tests/fixture.sql | sql -d compuesto
 sql -d compuesto -c "alter table empleo.vacantes add constraint otro check (estado <> 'x' or url is not null)"
 if sql -d compuesto < migrations/20261214_empleo_digest.sql >/dev/null 2>&1; then echo "debió abortar"; exit 1; fi
 [ "$(sql -d compuesto -c "select count(*) from information_schema.columns where table_schema='empleo' and column_name='encaje'")" = 0 ] || { echo "quedó a medias"; exit 1; }
+# El dueño de la tabla (el usuario de n8n) no es quien aplica la migración: debe poder usar todo.
+docker exec "$c" psql -h 127.0.0.1 -U postgres -qc 'create database duenos' >/dev/null
+sed '/^create role/d' tests/fixture.sql | sql -d duenos
+sql -d duenos -c "create role duenio nologin; grant usage on schema empleo to duenio; alter table empleo.vacantes owner to duenio"
+sql -d duenos < migrations/20261214_empleo_digest.sql >/dev/null 2>&1
+sql -d duenos -c "set role duenio; select * from empleo.vencer_vacantes(false); select * from empleo.top_del_dia" >/dev/null || { echo "el dueño de la tabla no puede usar la función o la vista"; exit 1; }
 echo OK

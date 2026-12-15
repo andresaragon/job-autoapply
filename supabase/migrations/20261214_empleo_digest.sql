@@ -83,4 +83,12 @@ revoke all on function empleo.vencer_vacantes(boolean) from public;
 revoke all on function empleo.encaje_de_notas(text) from public;
 revoke all on empleo.top_del_dia from public;
 
+-- El dueño de la tabla (el usuario de la credencial de n8n) puede no ser quien aplica esto.
+do $$
+declare d name := (select pg_get_userbyid(relowner) from pg_class where oid = 'empleo.vacantes'::regclass);
+begin
+  execute format('grant execute on function empleo.vencer_vacantes(boolean), empleo.encaje_de_notas(text) to %I', d);
+  execute format('grant select on empleo.top_del_dia to %I', d);
+end $$;
+
 commit;
