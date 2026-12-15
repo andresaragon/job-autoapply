@@ -386,3 +386,26 @@ test("la empresa actual tiene respuesta por defecto", () => {
   const m = M.matchQuestion("What is the name of your current employer?", M.withDefaults([], []));
   assert.equal(m.item.answer, "Open Intelligence");
 });
+
+// Consentimiento de datos para postular (Santiago, 15-dic-2026: debe quedar marcado solo).
+const CONSENT_SELECT = "By selecting the option below, I declare that I have read, understood, and agree to the terms of this document, and I consent to the processing of my personal data by CI&T and Lever for the purposes described herein. Read the document here: https://drive.google.com/file/d/1dMaskYl2VD1AtN9MfiHrZiA-YFYwq8aI/view";
+const CONSENT_RECLUTAMIENTO = "Concordo que mis datos personales sean almacenados y procesados por CI&T o terceros, exclusivamente para fines de reclutamiento y selección";
+const CONSENT_MARKETING = "Autorizo a CI&T a enviar información a través de redes sociales, teléfono y correo electrónico sobre nuevas oportunidades de empleo.";
+
+test("reconoce el consentimiento de datos para postular y no el de publicidad", () => {
+  assert.equal(M.isDataConsent(CONSENT_SELECT), true);
+  assert.equal(M.isDataConsent(CONSENT_RECLUTAMIENTO), true);
+  assert.equal(M.isDataConsent(CONSENT_MARKETING), false);
+  assert.equal(M.isDataConsent("I agree to receive marketing emails and the processing of my personal data for promotions"), false);
+  assert.equal(M.isDataConsent("I certify that I am over 18"), false);
+});
+
+test("el desplegable de consentimiento se empareja con «Consent Term» y elige la única opción", () => {
+  const items = M.parseAnswers(`### Consent Term ✱
+"I have read and accept the terms of this consent for the processing of my personal data by CI&T." (las casillas opcionales, a tu criterio)`);
+  const m = M.matchQuestion(CONSENT_SELECT, items);
+  assert.ok(m, "sin match para el consentimiento");
+  const opciones = ["Select...", "I have read and accept the terms of this consent for the processing of my personal data by CI&T."];
+  assert.equal(M.pickOption(opciones, M.answerFor(m.item, CONSENT_SELECT)), 1);
+  assert.equal(M.matchQuestion(CONSENT_MARKETING, items), null);
+});

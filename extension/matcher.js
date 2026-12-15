@@ -39,6 +39,8 @@
     // Declaraciones: solo valen si la pregunta es exactamente de ese tipo.
     { id: "relatives", re: /(relatives|acquaintances|family members|familiares|parientes).*(work|employ|trabaj)/ },
     { id: "accessibility", re: /accessib/ },
+    // Consentimiento de datos para postular (no el de publicidad).
+    { id: "consent", re: /^(?!.*(marketing|newsletter|oportunidades|opportunities|redes sociales|social media|sms|whatsapp)).*((consent|consiento|concordo|acepto).*(personal data|datos personales)|(personal data|datos personales).*(consent|consiento|concordo|acepto))|^consent( terms?)?$/ },
     { id: "why_company", re: /why (do you want|are you interested|.*interested in)|why (join|work)|what (drew|attracts)|por que te interesa|por que quieres/ },
     { id: "excites", re: /what (kind of )?work excites|what excites you|que te motiva/ },
     { id: "hardest_bug", re: /hardest bug|toughest bug|most difficult (bug|problem)|tracked down/ },
@@ -53,7 +55,7 @@
 
   // Respuestas que no se pueden aproximar: solo valen si la pregunta es exactamente de ese tipo.
   const LEGAL = new Set(["sponsorship", "local_auth", "us_auth", "work_auth"]);
-  const STRICT = new Set([...LEGAL, "python_years", "sql_years", "relatives", "accessibility"]);
+  const STRICT = new Set([...LEGAL, "python_years", "sql_years", "relatives", "accessibility", "consent"]);
   // Preguntas negadas o que dependen del país del puesto: las contesta la persona.
   const TRICKY_RE = /\b(not|without)\b|\bsin (patrocinio|visa|autorizacion)\b|\bno (estas|esta|tienes)\b/;
   const JOB_COUNTRY_RE = /country (where|in which|you are applying|you're applying)|country of (this|the) (position|role|job)|pais (donde|en el que)/;
@@ -70,7 +72,7 @@
       .normalize("NFD")
       .replace(/[̀-ͯ]/g, "")
       .toLowerCase()
-      .replace(/[*?¿!¡:"“”()]/g, " ")
+      .replace(/[*✱?¿!¡:"“”()]/g, " ")
       .replace(/\s+/g, " ")
       .trim();
   }
@@ -318,6 +320,16 @@
     return item.answer;
   }
 
+  // Casilla o desplegable que pide aceptar el tratamiento de los datos personales para esta postulación.
+  // Nunca el de publicidad: ofertas futuras, redes sociales, teléfono, boletines.
+  const DATA_RE = /personal data|datos personales|datos pessoais|personal information|privacy|privacidad|tratamiento de datos/;
+  const AGREE_RE = /consent|consiento|concordo|autorizo|acepto|accept|agree|acknowledge|declare/;
+  const PROMO_RE = /marketing|newsletter|promo|oportunidades|opportunities|redes sociales|social media|\bsms\b|whatsapp|enviar informacion|send (me )?(information|updates|emails?)|contact me|future (job|roles|positions)/;
+  function isDataConsent(label) {
+    const n = normalize(label);
+    return DATA_RE.test(n) && AGREE_RE.test(n) && !PROMO_RE.test(n);
+  }
+
   function slug(text) {
     return normalize(String(text || "").replace(/\(.*?\)/g, "")).replace(/[^a-z0-9]+/g, "");
   }
@@ -382,7 +394,7 @@
       .some((link) => jobKey(String(link).replace(/[.,;:]+$/, "")) === key)) || null;
   }
 
-  const api = { fixedExtras, answerFor, matchExact, pickPlace, matchVacante, urlKey, withDefaults, sourceLabel, DEFAULT_ANSWERS, normalize, tokens, detectIntent, parseAnswers, matchQuestion, pickOption, yesNoFromAnswer, parseLimit, stripLimit, PENDING_RE };
+  const api = { isDataConsent, fixedExtras, answerFor, matchExact, pickPlace, matchVacante, urlKey, withDefaults, sourceLabel, DEFAULT_ANSWERS, normalize, tokens, detectIntent, parseAnswers, matchQuestion, pickOption, yesNoFromAnswer, parseLimit, stripLimit, PENDING_RE };
 
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.JobAutoApplyMatcher = api;

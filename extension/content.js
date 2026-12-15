@@ -681,6 +681,16 @@
       result.filled.push(question);
     }
 
+    // Casillas de consentimiento de datos para postular. Las de publicidad (ofertas futuras, redes,
+    // teléfono) no se marcan: M.isDataConsent las descarta.
+    for (const box of getAllInputs()) {
+      if ((box.getAttribute("type") || "").toLowerCase() !== "checkbox" || box.checked || box.disabled || !isVisible(box)) continue;
+      const text = radioOptionText(box) || questionText(box);
+      if (!text || !M.isDataConsent(text)) continue;
+      box.click();
+      result.filled.push(text.slice(0, 80));
+    }
+
     return result;
   }
 
