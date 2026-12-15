@@ -246,3 +246,34 @@ test("autorización para trabajar sin país no se responde con la de EE.UU.", ()
 test("el país es la última parte de la ubicación del perfil", () => {
   assert.equal(M.pickPlace(["Argentina", "Colombia"], "Cali, Valle del Cauca, Colombia"), 1);
 });
+
+// Etiquetas reales de CI&T (Lever, 15-dic-2026) frente a los títulos del tracker.
+const CIT = `### Name of current employer ✱
+Open Intelligence
+
+### Availability start date ✱ (DD/MM/AAAA)
+[COMPLETAR: fecha concreta]
+
+### Relatives, close friends, or acquaintances working at CI&T ✱ (Yes/No)
+[COMPLETAR: Sí/No]`;
+
+test("empresa actual y fecha de inicio se emparejan aunque la redacción difiera", () => {
+  const items = M.parseAnswers(CIT);
+  const empresa = M.matchQuestion(
+    "Confirm the name of the company where you work / Confirme o nome da empresa em que você trabalha atualmente",
+    items
+  );
+  assert.ok(empresa, "sin match para la empresa actual");
+  assert.equal(empresa.item.answer, "Open Intelligence");
+  assert.equal(empresa.item.pending, false);
+
+  const inicio = M.matchQuestion("When will you be available to start working with us? (DD/MM/AAAA)", items);
+  assert.ok(inicio, "sin match para la fecha de inicio");
+  assert.equal(inicio.item.pending, true); // el dato falta: no se rellena, se pide a mano
+});
+
+test("la empresa actual no se confunde con otras preguntas", () => {
+  const items = M.parseAnswers(CIT);
+  assert.equal(M.matchQuestion("Why do you want to work at our company?", items), null);
+  assert.equal(M.matchQuestion("Do you have any relatives who currently work at CI&T?", items)?.item.pending ?? true, true);
+});

@@ -29,9 +29,11 @@
     { id: "contractor", re: /independent contractor|as a contractor|contractor (basis|role|position|agreement)|\b1099\b|contratista/ },
     { id: "python_years", re: /(years|anos).*(python)|python.*(years|anos|experience)/ },
     { id: "sql_years", re: /(years|anos).*(\bsql\b|\bpl\/?sql\b|\boracle\b)|(\bsql\b|\bpl\/?sql\b|\boracle\b).*(years|anos)/ },
+    // "Name of current employer" (tracker) = "Confirm the name of the company where you work" (formulario).
+    { id: "employer", re: /company where you (currently )?(work|are working)|name of (the |your )?(current )?(employer|company)|current (employer|company)|empresa actual|empleador actual/ },
     { id: "consulting", re: /consult(ing|ancy)|agency/ },
     { id: "salary", re: /salary|compensation|pay expectation|expected (rate|pay)|hourly rate|rate expectation|expectativa salarial|aspiracion salarial|tarifa/ },
-    { id: "notice", re: /notice period|start date|when can you start|availability to start|earliest start|^availability$|disponibilidad|preaviso/ },
+    { id: "notice", re: /notice period|start date|when can you start|when (will|can) you (be available|start)|available to (start|begin)|availability to start|earliest start|fecha de inicio|^availability$|disponibilidad|preaviso/ },
     { id: "why_company", re: /why (do you want|are you interested|.*interested in)|why (join|work)|what (drew|attracts)|por que te interesa|por que quieres/ },
     { id: "excites", re: /what (kind of )?work excites|what excites you|que te motiva/ },
     { id: "hardest_bug", re: /hardest bug|toughest bug|most difficult (bug|problem)|tracked down/ },
