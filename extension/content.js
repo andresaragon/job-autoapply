@@ -620,6 +620,14 @@
         continue;
       }
       const { item } = match;
+      if (item.skip) {
+        // Opcional y sin respuesta cierta: se deja vacío. Si es obligatorio, lo decide la persona.
+        if (el.required || el.getAttribute("aria-required") === "true") {
+          markForReview(el);
+          result.review.push(question);
+        }
+        continue;
+      }
       if (item.pending) {
         markForReview(el);
         result.pending.push(question);
@@ -663,6 +671,13 @@
         if (radioGroupRequired(radios)) {
           markRadioGroup(radios);
           result.unmatched.push(question || radios[0].name);
+        }
+        continue;
+      }
+      if (match.item.skip) {
+        if (radioGroupRequired(radios)) {
+          markRadioGroup(radios);
+          result.review.push(question);
         }
         continue;
       }

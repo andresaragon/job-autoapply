@@ -409,3 +409,14 @@ test("el desplegable de consentimiento se empareja con «Consent Term» y elige 
   assert.equal(M.pickOption(opciones, M.answerFor(m.item, CONSENT_SELECT)), 1);
   assert.equal(M.matchQuestion(CONSENT_MARKETING, items), null);
 });
+
+test("«Dejar en blanco» del tracker es una instrucción de omitir, no una respuesta", () => {
+  const items = M.parseAnswers(`### How did you hear about the job opening? (opcional)
+Dejar en blanco: la encontré en el portal de empleo de CI&T (Lever) y ninguna opción corresponde.
+
+### Where are you based?
+Cali, Colombia`);
+  const m = M.matchQuestion("How did you hear about our job opening?", items);
+  assert.equal(m.item.skip, true);
+  assert.equal(M.matchQuestion("Where are you based?", items).item.skip, false);
+});

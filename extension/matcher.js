@@ -13,6 +13,7 @@
 
   // Respuestas que nunca se rellenan automáticamente: el dato falta y Santiago debe completarlo.
   const PENDING_RE = /\[\s*completar[^\]]*\]/i;
+  const SKIP_RE = /^\s*(dejar en blanco|dejar vacio|leave (it )?(blank|empty)|omitir)\b/i;
 
   // Intenciones conocidas. Cada una se reconoce por regex sobre el texto normalizado
   // (minúsculas, sin tildes). El orden importa: la primera que coincide gana.
@@ -142,6 +143,8 @@
       limit,
       intent: detectIntent(question),
       pending: PENDING_RE.test(answer),
+      // "Dejar en blanco: …" es una instrucción: el campo opcional se omite sin marcarlo.
+      skip: SKIP_RE.test(answer),
       tokens: tokens(question),
     };
   }
