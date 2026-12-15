@@ -35,6 +35,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   const inputPortfolio = document.getElementById("input-portfolio");
   const inputLocation = document.getElementById("input-location");
   const inputSalary = document.getElementById("input-salary");
+  const inputDiv = {
+    gender: document.getElementById("input-div-gender"),
+    lgbtq: document.getElementById("input-div-lgbtq"),
+    ethnicity: document.getElementById("input-div-ethnicity"),
+    disability: document.getElementById("input-div-disability"),
+  };
   const inputCoverLetter = document.getElementById("input-coverletter");
 
   let currentProfile = null;
@@ -173,6 +179,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     inputPortfolio.value = currentProfile.portfolio || "";
     inputLocation.value = currentProfile.location || "";
     inputSalary.value = currentProfile.salaryExpectation || "";
+    for (const k of Object.keys(inputDiv)) inputDiv[k].value = (currentProfile.diversity || {})[k] || "";
     inputCoverLetter.value = currentProfile.coverLetter || "";
   }
 
@@ -337,6 +344,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       portfolio: inputPortfolio.value.trim(),
       location: inputLocation.value.trim(),
       salaryExpectation: inputSalary.value.trim(),
+      diversity: Object.fromEntries(Object.entries(inputDiv).map(([k, el]) => [k, el.value.trim()])),
       coverLetter: inputCoverLetter.value.trim(),
       appUrl: currentProfile?.appUrl || "http://localhost:3000"
     };

@@ -13,7 +13,7 @@
 
   // Respuestas que nunca se rellenan automáticamente: el dato falta y Santiago debe completarlo.
   const PENDING_RE = /\[\s*completar[^\]]*\]/i;
-  const SKIP_RE = /^\s*(dejar en blanco|dejar vacio|leave (it )?(blank|empty)|omitir)\b/i;
+  const SKIP_RE = /^\s*(dejar en blanco|dejar vacio|leave (it )?(blank|empty)|omitir|a tu criterio)\b/i;
 
   // Intenciones conocidas. Cada una se reconoce por regex sobre el texto normalizado
   // (minúsculas, sin tildes). El orden importa: la primera que coincide gana.
@@ -40,6 +40,11 @@
     // Declaraciones: solo valen si la pregunta es exactamente de ese tipo.
     { id: "relatives", re: /(relatives|acquaintances|family members|familiares|parientes).*(work|employ|trabaj)/ },
     { id: "accessibility", re: /accessib/ },
+    // Autodeclaración de diversidad (siempre opcional y siempre con respuesta fija de Santiago).
+    { id: "gender_identity", re: /gender identity|identidad de genero/ },
+    { id: "lgbtq", re: /lgbt/ },
+    { id: "ethnicity", re: /self-?declare|ethnic|etnic|autodeclar/ },
+    { id: "disability", re: /person with disabilit|persona con discapacidad|have a disability|disability status/ },
     // Consentimiento de datos para postular (no el de publicidad).
     { id: "consent", re: /^(?!.*(marketing|newsletter|oportunidades|opportunities|redes sociales|social media|sms|whatsapp)).*((consent|consiento|concordo|acepto).*(personal data|datos personales)|(personal data|datos personales).*(consent|consiento|concordo|acepto))|^consent( terms?)?$/ },
     { id: "why_company", re: /why (do you want|are you interested|.*interested in)|why (join|work)|what (drew|attracts)|por que te interesa|por que quieres/ },
@@ -56,7 +61,7 @@
 
   // Respuestas que no se pueden aproximar: solo valen si la pregunta es exactamente de ese tipo.
   const LEGAL = new Set(["sponsorship", "local_auth", "us_auth", "work_auth"]);
-  const STRICT = new Set([...LEGAL, "python_years", "sql_years", "relatives", "accessibility", "consent"]);
+  const STRICT = new Set([...LEGAL, "python_years", "sql_years", "relatives", "accessibility", "consent", "gender_identity", "lgbtq", "ethnicity", "disability"]);
   // Preguntas negadas o que dependen del país del puesto: las contesta la persona.
   const TRICKY_RE = /\b(not|without)\b|\bsin (patrocinio|visa|autorizacion)\b|\bno (estas|esta|tienes)\b/;
   const JOB_COUNTRY_RE = /country (where|in which|you are applying|you're applying)|country of (this|the) (position|role|job)|pais (donde|en el que)/;
@@ -289,7 +294,7 @@
       const extra = makeItem(q, a, null);
       if (alt) extra.alt = alt;
       if (!extra.intent || extra.pending) continue;
-      if (result.some((i) => i.intent === extra.intent && !i.pending)) continue;
+      if (result.some((i) => i.intent === extra.intent && !i.pending && !i.skip)) continue;
       result = result.filter((i) => i.intent !== extra.intent).concat(extra);
     }
     const have = new Set(result.map((i) => i.intent).filter(Boolean));
@@ -308,13 +313,20 @@
 
   // Respuestas que no cambian de una vacante a otra y que el tracker deja como [COMPLETAR].
   // Decididas por Santiago (2026-12-15). Salario: 3.900 USD; en COP ≈ 3.494 COP/USD (15-dic-2026), redondeado.
-  function fixedExtras(now = new Date()) {
+  // `profile.diversity` (género, LGBTQIAP+, etnia, discapacidad) vive solo en el almacenamiento local de la
+  // extensión: son datos sensibles y este repo es público, así que no hay valores por defecto aquí.
+  function fixedExtras(now = new Date(), profile = null) {
+    const d = (profile && profile.diversity) || {};
     return [
       ["What is your salary expectation?", "USD 3,900/month", { cop: "COP 13,600,000/month" }],
       ["Availability start date", startDate(now)],
       ["Do you have relatives or acquaintances working at the company?", "No"],
       ["Do you require any type of accessibility?", "I do not require any accessibility"],
-    ];
+      ["Would you like to tell us your gender identity?", d.gender],
+      ["Are you part of the LGBTQIAP+ community?", d.lgbtq],
+      ["How would you self-declare your ethnic background?", d.ethnicity],
+      ["Are you a person with disabilities?", d.disability],
+    ].map(([q, a, alt]) => (a ? [q, String(a).trim(), alt] : [q, "", alt]));
   }
 
   // Respuesta a poner en un campo concreto: el salario cambia de moneda según lo que pida la etiqueta.

@@ -420,3 +420,37 @@ Cali, Colombia`);
   assert.equal(m.item.skip, true);
   assert.equal(M.matchQuestion("Where are you based?", items).item.skip, false);
 });
+
+// Autodeclaración de diversidad: sale del perfil local, nunca del repo. Valores de prueba neutros.
+const PERFIL_DIV = { diversity: { gender: "Prefer not to say", lgbtq: "Prefer not to say", ethnicity: "I do not wish to disclose", disability: "Yes" } };
+const DIV = {
+  genero: ["Would you like to tell us your gender identity? We ask about gender identity to better understand and support the diverse identities of our employees and to ensure our workplace is inclusive.",
+    ["Cisgender Man", "Cisgender Woman", "Transgender Man", "Transgender Woman", "Non-Binary", "Prefer not to say", "Other"], "Prefer not to say"],
+  lgbt: ["Are you part of the LGBTQIAP+ community?", ["Yes", "No", "Prefer not to say"], "Prefer not to say"],
+  etnia: ["How would you self-declare? Collecting information on ethnic backgrounds allows us to ensure our diversity and inclusion efforts are effective and to address any potential disparities.",
+    ["Black, Afro-Colombian, Raizal, Palenquero (NARP)", "Gypsy or room", "Indigenous", "Non Ethnic Population", "I do not wish to disclose", "Not Declared"], "I do not wish to disclose"],
+  discap: ["To understand better your necessities or any accommodations you need for our process & interviews, we would like to know if you are a person with disabilities?", ["Yes", "No"], "Yes"],
+};
+const conDiv = () => M.withDefaults(M.parseAnswers(TRACKER_PENDIENTES), M.fixedExtras(new Date(2026, 11, 15), PERFIL_DIV));
+
+test("las preguntas de diversidad se responden con lo que trae el perfil local", () => {
+  const items = conDiv();
+  for (const [clave, [label, opciones, esperada]] of Object.entries(DIV)) {
+    const m = M.matchQuestion(label, items);
+    assert.ok(m, `sin match: ${clave}`);
+    assert.equal(m.item.pending, false, clave);
+    assert.equal(opciones[M.pickOption(opciones, M.answerFor(m.item, label))], esperada, clave);
+  }
+});
+
+test("sin datos de diversidad en el perfil no se responde nada (ni queda el «A tu criterio» del tracker)", () => {
+  const items = M.withDefaults(M.parseAnswers(TRACKER_PENDIENTES), M.fixedExtras(new Date(2026, 11, 15), {}));
+  for (const [, [label, opciones]] of Object.entries(DIV)) {
+    const m = M.matchQuestion(label, items);
+    assert.ok(!m || m.item.skip, label); // el elemento «A tu criterio» es skip: el campo opcional se omite
+  }
+});
+
+test("el tipo de discapacidad («si aplica») se deja vacío", () => {
+  assert.equal(M.matchQuestion("If applicable, please tell us what type of disability you have:", conDiv()), null);
+});

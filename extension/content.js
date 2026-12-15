@@ -588,7 +588,7 @@
     const extras = [
       ["How did you hear about us?", M.sourceLabel(vacante && vacante.fuente)],
       // Antes que el salario del perfil: un USD del perfil no puede ir a un campo que pide pesos.
-      ...M.fixedExtras(new Date()),
+      ...M.fixedExtras(new Date(), profile),
       ["What is your salary expectation?", profile && profile.salaryExpectation],
     ];
     return M.withDefaults(M.parseAnswers(raw), extras);
