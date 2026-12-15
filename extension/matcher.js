@@ -411,7 +411,61 @@
       .some((link) => jobKey(String(link).replace(/[.,;:]+$/, "")) === key)) || null;
   }
 
-  const api = { isDataConsent, fixedExtras, answerFor, matchExact, pickPlace, matchVacante, urlKey, withDefaults, sourceLabel, DEFAULT_ANSWERS, normalize, tokens, detectIntent, parseAnswers, matchQuestion, pickOption, yesNoFromAnswer, parseLimit, stripLimit, PENDING_RE };
+  // ---- Detector de «postulación enviada» (Lever, Greenhouse, Ashby) ----
+  // Las páginas reales de confirmación NO están verificadas: las señales son una hipótesis razonable y
+  // cada disparo (o disparo a medias) se registra en la consola para confirmarlas en la primera postulación.
+  const THANKS_URL_TOKENS = new Set(["thanks", "thank-you", "thankyou", "confirmation", "confirmed", "success", "submitted", "gracias", "application-submitted", "application-confirmation"]);
+  // Se aplican sobre texto ya normalizado (minúsculas, sin acentos). «Submit application» o
+  // «By submitting this application» no coinciden: piden el verbo ya cumplido.
+  const THANKS_TEXT = [
+    ["thank-you-for-applying", /\bthank(?:s| you) for applying\b/],
+    ["application-submitted", /\b(?:your )?application (?:has been |was |is )?(?:successfully )?(?:submitted|received|sent)\b/],
+    ["received-your-application", /\bwe(?:'ve| have) received your application\b/],
+    ["gracias-por-postular", /\bgracias por (?:postular|aplicar|tu postulacion|tu solicitud)/],
+    ["postulacion-enviada", /\b(?:postulacion|solicitud) (?:ha sido |fue )?(?:enviada|recibida)\b/],
+    ["hemos-recibido", /\bhemos recibido tu (?:postulacion|solicitud)\b/]
+  ];
+  const CONFIRMATION_MAX_AGE_MS = 3 * 3600_000;
+
+  function confirmationSignals({ url, text, formPresent }) {
+    const signals = [];
+    let u = null;
+    try { u = new URL(url); } catch { /* sin señales de URL */ }
+    if (u) {
+      // El primer segmento es la empresa («success» o «thanks» podrían serlo): no cuenta.
+      const parts = u.pathname.toLowerCase().split("/").filter(Boolean).slice(1);
+      const query = (u.search + "&" + u.hash).toLowerCase().split(/[?#&=/]+/).filter(Boolean);
+      const hit = parts.concat(query).find((t) => THANKS_URL_TOKENS.has(t));
+      if (hit) signals.push("url:" + hit);
+    }
+    const n = normalize(text);
+    const found = THANKS_TEXT.find(([, re]) => re.test(n));
+    if (found) signals.push("texto:" + found[0]);
+    if (!formPresent) signals.push("sin-formulario");
+    return signals;
+  }
+
+  // El texto de agradecimiento hace falta siempre; solo no basta: lo respalda la URL o que el formulario ya no esté.
+  function isConfirmation(signals) {
+    return signals.some((x) => x.startsWith("texto:")) && signals.some((x) => x.startsWith("url:") || x === "sin-formulario");
+  }
+
+  // Decide en el background si una confirmación detectada en una pestaña vale para marcar la vacante:
+  // se llenó antes en esa pestaña (record), es el mismo portal y empresa, y sigue pendiente en el tracker.
+  function acceptConfirmation({ record, url, pending, now }) {
+    if (!record || !record.vacanteId) return { ok: false, reason: "sin-registro" };
+    if (!(now - record.ts <= CONFIRMATION_MAX_AGE_MS)) return { ok: false, reason: "registro-viejo" };
+    let a, b;
+    try { a = new URL(record.url); b = new URL(url); } catch { return { ok: false, reason: "url-invalida" }; }
+    if (a.hostname !== b.hostname) return { ok: false, reason: "otro-portal" };
+    const company = (x) => x.pathname.toLowerCase().split("/").filter(Boolean)[0] || "";
+    if (!company(a) || company(a) !== company(b)) return { ok: false, reason: "otra-empresa" };
+    const id = String(record.vacanteId);
+    if (!(pending || []).some((v) => String(v.id) === id)) return { ok: false, reason: "vacante-no-pendiente" };
+    return { ok: true, id, reason: "ok" };
+  }
+
+  const api = { confirmationSignals, isConfirmation, acceptConfirmation, isDataConsent, fixedExtras, answerFor, matchExact, pickPlace, matchVacante, urlKey, withDefaults, sourceLabel, DEFAULT_ANSWERS, normalize, tokens, detectIntent, parseAnswers, matchQuestion, pickOption, yesNoFromAnswer, parseLimit, stripLimit, PENDING_RE };
 
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.JobAutoApplyMatcher = api;

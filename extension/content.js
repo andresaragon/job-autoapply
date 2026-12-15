@@ -798,7 +798,13 @@
       try {
         await new Promise((r) => setTimeout(r, 1500)); // que el portal termine de montar el formulario
         const data = await chrome.runtime.sendMessage({ action: "autofill_data" });
-        if (data && data.ok) await fillAll(data.profile, data.vacante, data.cv);
+        if (data && data.ok) {
+          const result = await fillAll(data.profile, data.vacante, data.cv);
+          // Para el detector de confirmación: qué vacante se llenó en esta pestaña.
+          if (result && result.success) {
+            chrome.runtime.sendMessage({ action: "fill_record", vacanteId: String(data.vacante.id), url: window.location.href }).catch(() => {});
+          }
+        }
       } catch (err) {
         console.warn("JobAutoApply: llenado automático", err);
       } finally {
@@ -807,6 +813,40 @@
     };
     // Ashby cambia de pestaña sin recargar la página: se sigue mirando.
     setInterval(tick, 1000);
+  }
+
+  // Detector de «postulación enviada»: vigila la página (Lever, Greenhouse y Ashby cambian de URL o de contenido
+  // al enviar) y avisa al background, que solo marca la vacante si se llenó antes en esta pestaña.
+  // SIN VERIFICAR con páginas reales: cada señal se registra en la consola para ajustarlas.
+  function confirmWatch() {
+    if (!/(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com)$/.test(window.location.hostname)) return;
+    if (!chrome.runtime || !chrome.runtime.id || !chrome.runtime.sendMessage) return;
+    const matcher = window.JobAutoApplyMatcher;
+    const seen = new Set();
+    let sent = null;
+    const deadline = Date.now() + 30 * 60_000;
+    const timer = setInterval(async () => {
+      if (Date.now() > deadline) return clearInterval(timer);
+      const url = window.location.href;
+      const text = (document.body && document.body.innerText || "").slice(0, 6000);
+      const formPresent = [...document.querySelectorAll("input[type='email'], input[type='file'], textarea")].some(isVisible);
+      const signals = matcher.confirmationSignals({ url, text, formPresent });
+      const key = url + "|" + signals.join(",");
+      if (signals.some((x) => x !== "sin-formulario") && !seen.has(key)) {
+        seen.add(key);
+        console.log("JobAutoApply: señales de confirmación", signals, matcher.isConfirmation(signals) ? "(suficientes)" : "(insuficientes)");
+      }
+      if (!matcher.isConfirmation(signals) || sent === key) return;
+      sent = key;
+      console.log("JobAutoApply: confirmación detectada por", signals.join(" + "));
+      try {
+        const r = await chrome.runtime.sendMessage({ action: "confirmation_detected", url, signals });
+        console.log(r && r.ok ? `JobAutoApply: postulación registrada (vacante ${r.id})` : `JobAutoApply: postulación NO registrada (${r && r.reason})`);
+        if (r && r.ok) clearInterval(timer);
+      } catch (err) {
+        console.warn("JobAutoApply: confirmación", err);
+      }
+    }, 1500);
   }
 
   function showFloatingToast(count, ats, answers, cleared, cv) {
@@ -892,4 +932,5 @@
   });
 
   autoStart();
+  confirmWatch();
 })();

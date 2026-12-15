@@ -473,3 +473,71 @@ test("pronombres: sin respuesta del tracker se usan los del perfil local; sin ni
   const sin = M.withDefaults([], M.fixedExtras(new Date(2026, 11, 15), {}));
   assert.equal(M.matchQuestion("Pronouns", sin), null);
 });
+
+// ---- Detector de «postulación enviada» (Lever, Greenhouse, Ashby). Páginas reales SIN verificar. ----
+const LEVER_OK = "https://jobs.lever.co/ciandt/41b478c7-0579-4750-b824-78d3469adef5/thanks";
+const GRACIAS = "Thanks for applying! Application submitted. We'll be in touch.";
+
+test("confirmación: texto y URL de «thanks» juntos son señal suficiente", () => {
+  const s = M.confirmationSignals({ url: LEVER_OK, text: GRACIAS, formPresent: false });
+  assert.deepEqual(s.filter((x) => x.startsWith("url:")), ["url:thanks"]);
+  assert.ok(s.some((x) => x.startsWith("texto:")));
+  assert.ok(s.includes("sin-formulario"));
+  assert.equal(M.isConfirmation(s), true);
+});
+
+test("confirmación: texto en español y sin cambio de URL (Ashby) vale si el formulario ya no está", () => {
+  const s = M.confirmationSignals({ url: "https://jobs.ashbyhq.com/acme/0b1c2d3e-0000-4000-8000-123456789abc/application", text: "¡Gracias por postularte! Hemos recibido tu postulación.", formPresent: false });
+  assert.deepEqual(s.filter((x) => x.startsWith("url:")), []);
+  assert.equal(M.isConfirmation(s), true);
+});
+
+test("confirmación: el texto solo no basta si el formulario sigue ahí y la URL no cambió", () => {
+  const s = M.confirmationSignals({ url: "https://job-boards.greenhouse.io/acme/jobs/1234567", text: "Thank you for applying to Acme", formPresent: true });
+  assert.ok(s.some((x) => x.startsWith("texto:")));
+  assert.equal(M.isConfirmation(s), false);
+});
+
+test("confirmación: la URL sola o el formulario ausente solos no bastan", () => {
+  assert.equal(M.isConfirmation(M.confirmationSignals({ url: LEVER_OK, text: "Algo distinto", formPresent: true })), false);
+  assert.equal(M.isConfirmation(M.confirmationSignals({ url: "https://jobs.lever.co/acme/41b478c7-0579-4750-b824-78d3469adef5", text: "Cargando…", formPresent: false })), false);
+  assert.equal(M.isConfirmation(M.confirmationSignals({ url: LEVER_OK, text: "", formPresent: false })), false);
+});
+
+test("confirmación: «success» o «thanks» como nombre de empresa (primer segmento) no cuenta como señal de URL", () => {
+  const s = M.confirmationSignals({ url: "https://jobs.lever.co/success/41b478c7-0579-4750-b824-78d3469adef5/apply", text: "", formPresent: true });
+  assert.deepEqual(s, []);
+  const g = M.confirmationSignals({ url: "https://job-boards.greenhouse.io/acme/jobs/1234567?confirmation=true", text: "", formPresent: true });
+  assert.deepEqual(g, ["url:confirmation"]);
+});
+
+test("confirmación: textos de «ya existe una cuenta» o del formulario no se toman por envío", () => {
+  for (const t of ["Submit application", "By submitting this application you agree", "Please upload your application", "You must complete your application"]) {
+    assert.equal(M.confirmationSignals({ url: LEVER_OK, text: t, formPresent: false }).some((x) => x.startsWith("texto:")), false, t);
+  }
+});
+
+const REC = { vacanteId: "7", url: "https://jobs.lever.co/ciandt/41b478c7-0579-4750-b824-78d3469adef5/apply", ts: 1_000_000 };
+const PENDIENTES = [{ id: 7, empresa: "CI&T" }, { id: 8, empresa: "Otra" }];
+const base = { record: REC, url: LEVER_OK, pending: PENDIENTES, now: REC.ts + 20 * 60_000 };
+
+test("aceptar confirmación: llenado antes en la pestaña, mismo portal y empresa, vacante pendiente", () => {
+  assert.deepEqual(M.acceptConfirmation(base), { ok: true, id: "7", reason: "ok" });
+});
+
+test("aceptar confirmación: rechaza sin registro de llenado, con registro viejo y otra empresa u otro portal", () => {
+  assert.equal(M.acceptConfirmation({ ...base, record: null }).ok, false);
+  assert.equal(M.acceptConfirmation({ ...base, now: REC.ts + 4 * 3600_000 }).reason, "registro-viejo");
+  assert.equal(M.acceptConfirmation({ ...base, url: "https://jobs.lever.co/otra/41b478c7-0579-4750-b824-78d3469adef5/thanks" }).reason, "otra-empresa");
+  assert.equal(M.acceptConfirmation({ ...base, url: "https://jobs.ashbyhq.com/ciandt/x/success" }).reason, "otro-portal");
+});
+
+test("aceptar confirmación: la vacante tiene que seguir pendiente en el tracker (no se marca dos veces)", () => {
+  assert.equal(M.acceptConfirmation({ ...base, pending: [{ id: 8 }] }).reason, "vacante-no-pendiente");
+  assert.equal(M.acceptConfirmation({ ...base, pending: [] }).ok, false);
+  assert.equal(M.acceptConfirmation({ ...base, record: { ...REC, vacanteId: "" } }).ok, false);
+});
+
+test("aceptar confirmación: compara el id como texto (postgres.js devuelve bigint como string)", () => {
+  assert.equal(M.acceptConfirmation({ ...base, pending: [{ id: "7" }] }).ok, true);
+});
