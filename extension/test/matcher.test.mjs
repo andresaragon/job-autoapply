@@ -160,3 +160,23 @@ test("contratista y 'how did you hear' tienen respuesta por defecto", () => {
   assert.equal(M.sourceLabel("greenhouse"), "Online job board");
   assert.equal(M.sourceLabel(null), "");
 });
+
+test("con dos opciones del mismo sentido no elige ninguna", () => {
+  assert.equal(M.pickOption(["No, I will not", "No, but I will later"], "No. I'm based in Colombia."), -1);
+  assert.equal(M.pickOption(["Yes", "No"], "No. I'm based in Colombia."), 1);
+});
+
+test("el enlace de las notas vale aunque termine en coma o punto", () => {
+  const url = "https://jobs.ashbyhq.com/acme/0f0e0d0c-aaaa-bbbb-cccc-000000000000";
+  for (const fin of [",", "."]) {
+    const found = M.matchVacante(`${url}/application`, [{ id: "1", empresa: "X", url: "https://example.com", notas: `Formulario: ${url}${fin} Gap: x` }]);
+    assert.equal(found?.reason, "url");
+  }
+});
+
+test("elige su ciudad en la lista de un portal, nunca otra parecida", () => {
+  const lever = ["Cali, Valle del Cauca, COL", "Çalı, Bursa, TUR", "Cali, Majune, Niassa, MOZ"];
+  assert.equal(M.pickPlace(lever, "Cali, Colombia"), 0);
+  assert.equal(M.pickPlace(["California, United States", "Cali, Colorado, USA"], "Cali, Colombia"), -1);
+  assert.equal(M.pickPlace(["British Columbia", "Colombia+57"], "Cali, Colombia"), 1);
+});

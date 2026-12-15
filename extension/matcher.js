@@ -180,13 +180,30 @@
     const norm = optionTexts.map(normalize);
     if (yn) {
       const re = yn === "yes" ? /^(yes|si)\b/ : /^no\b/;
-      const idx = norm.findIndex((o) => re.test(o));
-      if (idx >= 0) return idx;
+      const hits = norm.map((o, i) => (re.test(o) ? i : -1)).filter((i) => i >= 0);
+      // Dos opciones del mismo sentido ("No, I will not" / "No, but later"): no se adivina.
+      if (hits.length) return hits.length === 1 ? hits[0] : -1;
     }
     // Coincidencia exacta o la opción contenida al inicio de la respuesta (p. ej. "Colombia").
     const na = normalize(answer);
     const exact = norm.findIndex((o) => o && (o === na || na.startsWith(o + " ") || na.startsWith(o + ",")));
     return exact >= 0 ? exact : -1;
+  }
+
+  /**
+   * Para listas de países o ciudades: la única opción de Colombia o, si hay varias, la de su ciudad.
+   */
+  function pickPlace(optionTexts, location) {
+    const [city, country] = String(location || "").split(",").map((p) => normalize(p).trim());
+    if (!city) return -1;
+    const norm = optionTexts.map(normalize);
+    // Lever abrevia el país ("COL"). Palabra completa: ni "Colorado" ni "Columbia" cuentan.
+    const names = country === "colombia" ? "colombia|col" : country || city;
+    const re = new RegExp(`(^|[^a-z])(${names})([^a-z]|$)`);
+    const inCountry = norm.map((o, i) => (re.test(o) ? i : -1)).filter((i) => i >= 0);
+    if (inCountry.length === 1) return inCountry[0];
+    const inCity = inCountry.find((i) => norm[i].startsWith(city));
+    return inCity === undefined ? -1 : inCity;
   }
 
   /**
@@ -264,7 +281,7 @@
   function matchVacante(tabUrl, vacantes) {
     const tabKey = urlKey(tabUrl);
     if (!tabKey) return null;
-    const linksOf = (v) => [v.url].concat(String(v.notas || "").match(/https?:\/\/[^\s|)"']+/g) || []);
+    const linksOf = (v) => [v.url].concat((String(v.notas || "").match(/https?:\/\/[^\s|)"']+/g) || []).map((l) => l.replace(/[.,;:]+$/, "")));
 
     for (const v of vacantes) {
       if (linksOf(v).some((l) => { const k = urlKey(l); return k && (tabKey === k || tabKey.startsWith(k + "/")); })) {
@@ -286,7 +303,7 @@
     return null;
   }
 
-  const api = { matchVacante, urlKey, withDefaults, sourceLabel, DEFAULT_ANSWERS, normalize, tokens, detectIntent, parseAnswers, matchQuestion, pickOption, yesNoFromAnswer, parseLimit, stripLimit, PENDING_RE };
+  const api = { pickPlace, matchVacante, urlKey, withDefaults, sourceLabel, DEFAULT_ANSWERS, normalize, tokens, detectIntent, parseAnswers, matchQuestion, pickOption, yesNoFromAnswer, parseLimit, stripLimit, PENDING_RE };
 
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.JobAutoApplyMatcher = api;

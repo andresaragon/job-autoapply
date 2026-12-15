@@ -26,7 +26,14 @@ Extensión de navegador para Google Chrome y Microsoft Edge diseñada para **aut
    - Selects y radios de sí/no: elige la opción según la respuesta ("No. I'm based in Colombia…" → **No**).
    - **Naranja = revisar a mano:** datos pendientes (`[COMPLETAR]`), respuestas más largas que el límite del campo (nunca se recortan) y preguntas obligatorias sin respuesta.
    - Botón **"Ya la envié: marcar como postulada"**: solo cambia `propuesta → postulada` y pone seguimiento a 7 días.
-   - **Nunca envía el formulario ni sube archivos.** El clic en *Enviar* y el CV (EN/ES según `cv_sugerido`) son tuyos.
+   - **Nunca envía el formulario.** El clic en *Enviar* (y el CAPTCHA, si aparece) son tuyos.
+
+6. **Llenado automático (v1.2):**
+   - Al abrir en Greenhouse, Lever o Ashby el enlace de una vacante en estado `propuesta`, el formulario se llena solo, sin tocar el popup. La vacante se reconoce por enlace o id de la oferta; el nombre de la empresa no basta.
+   - Elige opciones en desplegables, buscadores de país o ciudad y botones Sí/No. Si no hay una respuesta o hay dos opciones posibles, no elige y deja el campo en naranja.
+   - Adjunta el CV que indique `cv_sugerido` (EN/ES). Se guarda una vez en **CV y llenado automático ⚙** (opciones). El portal puede subir el archivo a la empresa antes de que pulses *Enviar*.
+   - Se apaga con la casilla de esa misma pantalla.
+   - Formularios incrustados en la web de la empresa (iframe) no se llenan solos: usa el botón del popup.
 
 ---
 

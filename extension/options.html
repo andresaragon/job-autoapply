@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>JobAutoApply — CV y llenado automático</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 520px; margin: 32px auto; padding: 0 16px; line-height: 1.5; }
+    fieldset { margin: 16px 0; border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px 16px; }
+    .hint { color: #475569; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <h1>CV y llenado automático</h1>
+
+  <fieldset>
+    <legend>Llenado automático</legend>
+    <label><input type="checkbox" id="auto-fill"> Llenar el formulario al abrir una vacante del tracker</label>
+    <p class="hint">Solo en Greenhouse, Lever y Ashby, y solo si la vacante está en estado "propuesta". Nunca envía el formulario.</p>
+  </fieldset>
+
+  <fieldset>
+    <legend>Tus CV en PDF</legend>
+    <p><label>CV en inglés (EN) <input type="file" id="cv-EN" accept="application/pdf"></label><br><span class="hint" id="name-EN"></span></p>
+    <p><label>CV en español (ES) <input type="file" id="cv-ES" accept="application/pdf"></label><br><span class="hint" id="name-ES"></span></p>
+    <p class="hint">Se guardan solo en este navegador. Al adjuntarlo, el portal puede subirlo a la empresa antes de que pulses Enviar.</p>
+  </fieldset>
+
+  <p id="status" class="hint" role="status"></p>
+  <script src="options.js"></script>
+</body>
+</html>

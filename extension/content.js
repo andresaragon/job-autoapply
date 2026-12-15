@@ -116,6 +116,10 @@
       if (type === "hidden" || type === "submit" || type === "button" || type === "checkbox" || type === "radio" || type === "file") {
         continue;
       }
+      // Los desplegables se eligen aparte (widgets.js): escribir en ellos no elige nada
+      if (isWidgetInput(input)) {
+        continue;
+      }
       // Ignorar inputs deshabilitados o de solo lectura
       if (input.disabled || input.readOnly) {
         continue;
@@ -187,6 +191,10 @@
       }
     }
     return null;
+  }
+
+  function isWidgetInput(el) {
+    return el.getAttribute("role") === "combobox" || el.getAttribute("aria-hidden") === "true" || el.classList.contains("location-input");
   }
 
   // Campos rellenados en esta corrida, para comprobar después que el portal no los vació.
@@ -375,7 +383,7 @@
             const inner = el.querySelector("input, textarea") || (el.shadowRoot && el.shadowRoot.querySelector("input, textarea"));
             if (inner) el = inner;
           }
-          if (isVisible(el) && !filledEls.some((f) => f.el === el)) {
+          if (isVisible(el) && !isWidgetInput(el) && !filledEls.some((f) => f.el === el)) {
             targetEl = el;
             break;
           }
@@ -574,17 +582,22 @@
     return clean(wrap ? wrap.textContent : radio.value);
   }
 
-  function fillAnswers(raw, profile, vacante) {
+  function answerItems(raw, profile, vacante) {
     const M = window.JobAutoApplyMatcher;
     const extras = [
       ["What is your salary expectation?", profile && profile.salaryExpectation],
       ["How did you hear about us?", M.sourceLabel(vacante && vacante.fuente)],
     ];
-    const items = M.withDefaults(M.parseAnswers(raw), extras);
+    return M.withDefaults(M.parseAnswers(raw), extras);
+  }
+
+  function fillAnswers(raw, profile, vacante) {
+    const M = window.JobAutoApplyMatcher;
+    const items = answerItems(raw, profile, vacante);
     const result = { filled: [], pending: [], review: [], unmatched: [] };
 
     const fields = getAllInputs().filter((el) => {
-      if (!isVisible(el) || el.disabled || el.readOnly) return false;
+      if (!isVisible(el) || el.disabled || el.readOnly || isWidgetInput(el)) return false;
       const type = (el.getAttribute("type") || "text").toLowerCase();
       return !["hidden", "submit", "button", "checkbox", "radio", "file", "search", "password"].includes(type);
     });
@@ -667,7 +680,84 @@
     return result;
   }
 
-  function showFloatingToast(count, ats, answers, cleared) {
+  const CV_NOTES = {
+    adjuntado: "CV adjuntado: comprueba que sea el correcto",
+    "sin-cv": "Falta guardar tu CV en las opciones de la extensión: adjúntalo a mano",
+    "sin-campo": "No encontré dónde va el CV: adjúntalo a mano"
+  };
+
+  // Una sola corrida a la vez (llenado automático y botón del popup pueden coincidir).
+  let running = Promise.resolve();
+
+  function fillAll(profile, vacante, cv) {
+    const next = running.then(() => doFillAll(profile, vacante, cv));
+    running = next.catch(() => {});
+    return next;
+  }
+
+  async function doFillAll(profile, vacante, cv) {
+    if (!profile) return { success: false, error: "Perfil de candidato no provisto" };
+    const widgets = window.JobAutoApplyWidgets;
+    // El CV va primero: algunos portales rellenan campos al leerlo y después se corrigen.
+    let cvStatus = null;
+    if (widgets && vacante) {
+      cvStatus = widgets.attachCv(cv);
+      if (cvStatus === "adjuntado") await new Promise((r) => setTimeout(r, 2500));
+    }
+    const result = runAutoFill(profile, vacante);
+    if (!result.success) return result;
+    result.cv = cvStatus;
+
+    if (widgets && result.answers) {
+      const before = result.answers.filled.length;
+      const ctx = {
+        M: window.JobAutoApplyMatcher,
+        items: answerItems(vacante.respuestas_sugeridas || "", profile, vacante),
+        profile,
+        inputs: getAllInputs(),
+        questionText,
+        isVisible,
+        markForReview
+      };
+      await widgets.fillComboboxes(ctx, result.answers);
+      await widgets.fillLeverLocation(ctx, result.answers);
+      await widgets.fillYesNo(ctx, result.answers);
+      result.filledCount += result.answers.filled.length - before;
+    }
+
+    // Dar tiempo a que el portal reaccione (autocompletados que vacían el campo) antes de reportar.
+    await new Promise((r) => setTimeout(r, 800));
+    verifyFilled(result);
+    showFloatingToast(result.filledCount, result.ats, result.answers, result.cleared, result.cv);
+    return result;
+  }
+
+  // Llenado al abrir la página: solo en estos portales y solo si la vacante está en el tracker.
+  function autoStart() {
+    if (!/(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com)$/.test(window.location.hostname)) return;
+    if (!chrome.runtime || !chrome.runtime.id || !chrome.runtime.sendMessage) return;
+    const done = new WeakSet();
+    let busy = false;
+    const tick = async () => {
+      const email = document.querySelector("input[type='email'], input[name='email'], #email, input[id*='email' i]");
+      if (busy || !email || done.has(email)) return;
+      busy = true;
+      done.add(email);
+      try {
+        await new Promise((r) => setTimeout(r, 1500)); // que el portal termine de montar el formulario
+        const data = await chrome.runtime.sendMessage({ action: "autofill_data" });
+        if (data && data.ok) await fillAll(data.profile, data.vacante, data.cv);
+      } catch (err) {
+        console.warn("JobAutoApply: llenado automático", err);
+      } finally {
+        busy = false;
+      }
+    };
+    // Ashby cambia de pestaña sin recargar la página: se sigue mirando.
+    setInterval(tick, 1000);
+  }
+
+  function showFloatingToast(count, ats, answers, cleared, cv) {
     const toReview =
       (answers ? answers.pending.length + answers.review.length + answers.unmatched.length : 0) +
       (cleared ? cleared.length : 0);
@@ -714,6 +804,8 @@
         <div style="font-weight: 600; color: #ffffff;">JobAutoApply: ${count} campos completados</div>
         <div style="font-size: 11px; color: #94a3b8;">Portal detectado: <b style="color: #6ee7b7; text-transform: uppercase;">${ats}</b></div>
         ${toReview ? `<div style="font-size: 11px; color: #fbbf24;">${toReview} campo(s) en naranja para revisar a mano</div>` : ""}
+        ${CV_NOTES[cv] ? `<div style="font-size: 11px; color: #94a3b8;">${CV_NOTES[cv]}</div>` : ""}
+        <div style="font-size: 11px; color: #94a3b8;">No se envió nada: revisa y pulsa Enviar tú.</div>
       </div>
     `;
 
@@ -726,7 +818,7 @@
         toast.style.transform = "translateY(-10px)";
         setTimeout(() => toast.remove(), 400);
       }
-    }, 4500);
+    }, 9000);
   }
 
   // Escuchar mensajes desde el popup
@@ -738,20 +830,14 @@
     }
 
     if (request.action === "auto_fill") {
-      const result = runAutoFill(request.profile, request.vacante || null);
-      if (!result.success) {
-        sendResponse(result);
-        return false;
-      }
-      // Dar tiempo a que el portal reaccione (autocompletados que vacían el campo) antes de reportar.
-      setTimeout(() => {
-        verifyFilled(result);
-        showFloatingToast(result.filledCount, result.ats, result.answers, result.cleared);
-        sendResponse(result);
-      }, 800);
+      fillAll(request.profile, request.vacante || null, request.cv || null)
+        .then(sendResponse)
+        .catch((err) => sendResponse({ success: false, error: String(err && err.message || err) }));
       return true;
     }
 
     return false;
   });
+
+  autoStart();
 })();
