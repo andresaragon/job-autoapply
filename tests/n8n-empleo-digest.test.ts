@@ -48,7 +48,7 @@ describe("empleo-digest-telegram: estructura y seguridad", () => {
 });
 
 describe("callback", () => {
-  it.each(["resp", "post", "desc"])("acepta %s:42", (a) => {
+  it.each(["resp", "post", "desc", "lanz"])("acepta %s:42", (a) => {
     expect(validar(cb(`${a}:42`))).toEqual([{ accion: a, id: "42", cqId: "q1" }]);
   });
   it.each(["post:0", "post:-1", "post:1.5", "post:1 or 1=1", "post:1;drop", "post:abc", "post:", "borrar:1", "post:1\n2", "post:12345678901234567890", undefined])("rechaza %j", (d) => {
@@ -92,10 +92,14 @@ describe("mensajes del digest", () => {
     expect(r[0].id).toBeUndefined();
     expect(r[0].texto).toMatch(/no hay propuestas/i);
   });
-  it("los tres botones llevan solo accion:id", () => {
+  it("los cuatro botones llevan solo accion:id, con «Postular» en su propia fila", () => {
     const n = nodo(f, "Telegram · Vacante");
-    const botones = n.parameters.inlineKeyboard.rows.flatMap((r: any) => r.row.buttons);
-    expect(botones.map((b: any) => b.additionalFields.callback_data)).toEqual(["=resp:{{ $json.id }}", "=post:{{ $json.id }}", "=desc:{{ $json.id }}"]);
+    const filas = n.parameters.inlineKeyboard.rows.map((r: any) => r.row.buttons);
+    expect(filas.map((b: any[]) => b.map((x) => x.additionalFields.callback_data))).toEqual([
+      ["=lanz:{{ $json.id }}"],
+      ["=resp:{{ $json.id }}", "=post:{{ $json.id }}", "=desc:{{ $json.id }}"],
+    ]);
+    expect(filas[0][0].text).toMatch(/Postular/);
   });
 });
 
@@ -126,5 +130,42 @@ describe("respuestas y confirmaciones", () => {
     expect(c("post", { cambiadas: 1, empresa: "E<" })).toMatch(/Postulada.*E&lt;/);
     expect(c("desc", { cambiadas: 1, empresa: "E" })).toMatch(/Descartada/);
     expect(c("post", { cambiadas: 0, empresa: null })).toMatch(/sin cambios/i);
+  });
+});
+
+describe("botón Postular (postulación remota)", () => {
+  const consulta = (nombre: string) => nodo(f, nombre).parameters.query as string;
+  const SOL = "Postgres · Solicitar postulación";
+
+  it("pone la vacante en postular_solicitada solo desde propuesta, nueva o vencida, y nada más", () => {
+    const q = consulta(SOL);
+    expect(q).toContain("estado = 'postular_solicitada'");
+    expect(q).toMatch(/where id = \$1::bigint and estado in \('propuesta', 'nueva', 'vencida'\)/);
+    expect(q).not.toMatch(/'postulada'|fecha_postulacion|delete/i);
+    expect(nodo(f, SOL).parameters.options.queryReplacement).toBe("={{ [$('Code · Validar callback').first().json.id] }}");
+  });
+
+  it("el Switch tiene una salida más (lanz) que va al nodo nuevo y de ahí a la confirmación", () => {
+    const sw = nodo(f, "Switch · Acción").parameters.rules.values.map((v: any) => v.conditions.conditions[0].rightValue);
+    expect(sw).toEqual(["resp", "post", "desc", "lanz"]);
+    expect(f.connections["Switch · Acción"].main[3][0].node).toBe(SOL);
+    expect(f.connections[SOL].main[0][0].node).toBe("Code · Confirmar");
+  });
+
+  it("Postulé y Descartar también valen sobre una vacante ya solicitada", () => {
+    for (const n of ["Postgres · Marcar postulada", "Postgres · Descartar"]) {
+      expect(consulta(n)).toContain("estado in ('propuesta', 'nueva', 'vencida', 'postular_solicitada')");
+    }
+  });
+
+  it("confirma la solicitud, y distingue cuando no cambió nada", () => {
+    const c = (r: any) => correr(f, "Code · Confirmar", [r], { "Code · Validar callback": { accion: "lanz", id: "7" } }, CHAT)[0].texto;
+    expect(c({ cambiadas: 1, empresa: "E<" })).toMatch(/Solicitada.*E&lt;.*enlace/s);
+    expect(c({ cambiadas: 0, empresa: null })).toMatch(/sin cambios/i);
+  });
+
+  it("n8n no lanza nada por sí mismo: sin nodos de comandos, SSH ni acceso a Docker", () => {
+    expect(f.nodes.some((n) => /executeCommand|\.ssh$|docker/i.test(n.type))).toBe(false);
+    expect(leer(RUTA)).not.toMatch(/docker\.sock|docker run|\/var\/run/i);
   });
 });

@@ -6,8 +6,12 @@
  * está expuesto en la API REST, así que la extensión nunca toca la base directamente:
  * habla con esta función, que se autentica con un token propio (AUTOFILL_TOKEN).
  *
- *   GET  /empleo-autofill            → vacantes en estado 'propuesta' (con carta y respuestas)
+ *   GET  /empleo-autofill            → vacantes pendientes: 'propuesta' o 'postular_solicitada' (con carta y respuestas)
  *   POST /empleo-autofill {id}       → marca la vacante como 'postulada' (hoy, seguimiento +7 días)
+ *   POST /empleo-autofill {id, accion: "devolver"}
+ *                                    → 'postular_solicitada' vuelve a 'propuesta' (el navegador remoto terminó sin confirmación)
+ *
+ * 'postular_solicitada' la pone el botón «Postular» del digest de Telegram (migración 20261215).
  *
  * Despliegue (sin verificación JWT; la autenticación es el header x-autofill-token):
  *   supabase secrets set AUTOFILL_TOKEN=<token largo aleatorio>
@@ -48,9 +52,9 @@ Deno.serve(async (req) => {
   try {
     if (req.method === "GET") {
       const rows = await sql`
-        select id, fuente, empresa, titulo, url, fuente_job_id, notas, carta, respuestas_sugeridas, cv_sugerido, relacion, salario, creado_en
+        select id, estado, fuente, empresa, titulo, url, fuente_job_id, notas, carta, respuestas_sugeridas, cv_sugerido, relacion, salario, creado_en
         from empleo.vacantes
-        where estado = 'propuesta'
+        where estado in ('propuesta', 'postular_solicitada')
         order by creado_en desc
         limit 30`;
       return json({ vacantes: rows });
@@ -62,7 +66,23 @@ Deno.serve(async (req) => {
       if (!Number.isInteger(id) || id <= 0) return json({ error: "id inválido" }, 400);
 
       const hoy = todayBogota();
-      // Solo se permite propuesta → postulada: la extensión no puede tocar nada más.
+
+      if (body?.accion === "devolver") {
+        // Solo postular_solicitada → propuesta. Lo usa el script del anfitrión cuando el navegador remoto
+        // termina sin que se detecte el envío; la persona decide después con los botones del digest.
+        const back = await sql`
+          update empleo.vacantes
+          set estado = 'propuesta',
+              actualizado_en = now(),
+              notas = concat_ws(' | ', nullif(notas, ''), 'Postulación remota sin confirmar (' || ${hoy}::text || ').')
+          where id = ${id} and estado = 'postular_solicitada'
+          returning id, empresa, titulo, estado`;
+        if (!back.length) return json({ error: "La vacante no existe o no está en estado 'postular_solicitada'" }, 409);
+        return json({ vacante: back[0] });
+      }
+      if (body?.accion !== undefined) return json({ error: "accion no permitida" }, 400);
+
+      // Solo se permite propuesta o postular_solicitada → postulada: la extensión no puede tocar nada más.
       const rows = await sql`
         update empleo.vacantes
         set estado = 'postulada',
@@ -70,9 +90,9 @@ Deno.serve(async (req) => {
             fecha_seguimiento = ${hoy}::date + 7,
             actualizado_en = now(),
             notas = coalesce(notas, '') || ' | Postulada desde la extensión.'
-        where id = ${id} and estado = 'propuesta'
+        where id = ${id} and estado in ('propuesta', 'postular_solicitada')
         returning id, empresa, titulo, estado, fecha_postulacion`;
-      if (!rows.length) return json({ error: "La vacante no existe o ya no está en estado 'propuesta'" }, 409);
+      if (!rows.length) return json({ error: "La vacante no existe o ya no está pendiente ('propuesta' o 'postular_solicitada')" }, 409);
       return json({ vacante: rows[0] });
     }
 

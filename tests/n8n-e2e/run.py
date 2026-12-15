@@ -100,6 +100,7 @@ def main(tmp):
     esperar("postgres", lambda: "accepting" in sh("docker", "exec", f"{P}-pg", "pg_isready", "-h", "127.0.0.1", ok=False))
     sql((RAIZ / "supabase/tests/fixture.sql").read_text())
     sql((RAIZ / "supabase/migrations/20261214_empleo_digest.sql").read_text())
+    sql((RAIZ / "supabase/migrations/20261215_postular_solicitada.sql").read_text())
     largo = "línea de respuesta, con <etiquetas> & comas\n" * 250
     sql(f"update empleo.vacantes set respuestas_sugeridas = $t${largo}$t$, carta = 'Hola' where empresa = 'p-alta'")
     ident = {e: i for i, e in (l.split("|") for l in sql("select id, empresa from empleo.vacantes").splitlines())}
@@ -127,7 +128,7 @@ def main(tmp):
     # --- digest (cron)
     top = esperar("digest", lambda: [m for m in enviados() if "reply_markup" in m][:5] if len([m for m in enviados() if "reply_markup" in m]) >= 5 else None)
     datos = [b["callback_data"] for m in top for f in m["reply_markup"]["inline_keyboard"] for b in f]
-    comprobar(len(datos) == 15 and datos[:3] == [f"{a}:{ident['p-alta']}" for a in ("resp", "post", "desc")], "5 mensajes con 3 botones, la de mayor encaje primero")
+    comprobar(len(datos) == 20 and datos[:4] == [f"{a}:{ident['p-alta']}" for a in ("lanz", "resp", "post", "desc")], "5 mensajes con 4 botones (Postular primero), la de mayor encaje primero")
     comprobar(all(m["parse_mode"] == "HTML" and str(m["chat_id"]) == CHAT and "n8n" not in m["text"] for m in top), "HTML, chat propio y sin firma de n8n")
     comprobar(sql("select count(*) from empleo.vacantes where estado = 'vencida'") == "2", "el cron venció las 2 viejas")
 
@@ -170,6 +171,24 @@ def main(tmp):
     tocar(f"desc:{ident['x-ofer']}")
     time.sleep(6)
     comprobar(estado("x-ofer") == "oferta", "un estado protegido no se toca")
+
+    # --- Postular: solo cambia el estado; lanzar el navegador es del script del anfitrión
+    sin_cambios = lambda: sum("Sin cambios" in m["text"] for m in enviados())
+    tocar(f"lanz:{ident['p-emp-new']}")
+    esperar("solicitada", lambda: estado("p-emp-new") == "postular_solicitada")
+    esperar("aviso de solicitud", lambda: any("Solicitada: p-emp-new" in m["text"] for m in enviados()))
+    comprobar(sql("select notas like '%Postulación remota solicitada desde Telegram%' from empleo.vacantes where empresa = 'p-emp-new'") == "t", "Postular: queda en postular_solicitada con su nota")
+    previos = sin_cambios()
+    tocar(f"lanz:{ident['p-emp-new']}")
+    esperar("segundo Postular", lambda: sin_cambios() == previos + 1)
+    comprobar(sql("select length(notas) - length(replace(notas, 'solicitada desde Telegram', '')) from empleo.vacantes where empresa = 'p-emp-new'") == "25", "doble toque en Postular no duplica la nota")
+    tocar(f"lanz:{ident['x-ofer']}")
+    tocar(f"lanz:{ident['x-post']}")
+    time.sleep(6)
+    comprobar(estado("x-ofer") == "oferta" and estado("x-post") == "postulada", "Postular no toca estados protegidos")
+    tocar(f"post:{ident['p-emp-new']}")
+    esperar("postulada desde solicitada", lambda: estado("p-emp-new") == "postulada")
+    comprobar(True, "Postulé funciona sobre una vacante ya solicitada")
 
     antes = len(enviados())
     tocar(f"resp:{ident['p-alta']}")
