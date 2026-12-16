@@ -11,7 +11,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:extension": "node --test extension/test/matcher.test.mjs",
-    "test:extension:e2e": "node extension/test/e2e.mjs && node extension/test/e2e-auto.mjs"
+    "test:extension:e2e": "node extension/test/e2e.mjs && node extension/test/e2e-auto.mjs",
+    "test:remote-apply": "node --test remote-apply/test/launcher.test.mjs && python3 -m unittest remote-apply/test/poller_test.py"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.32.1",

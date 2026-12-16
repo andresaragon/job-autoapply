@@ -36,6 +36,17 @@ Extensión de navegador para Google Chrome y Microsoft Edge diseñada para **aut
    - Se apaga con la casilla de esa misma pantalla.
    - Formularios incrustados en la web de la empresa (iframe) no se llenan solos: usa el botón del popup.
 
+### Detector de «postulación enviada» (SIN VERIFICAR con páginas reales)
+Al llegar a la página de confirmación de Lever, Greenhouse o Ashby, la extensión marca la vacante como postulada
+(el mismo POST del botón «Ya la envié»). Solo lo hace si se cumplen **todas**: (1) esa pestaña se llenó antes con la
+vacante del tracker (registro en `chrome.storage.session`, máx. 3 h), (2) mismo portal y la misma oferta (la ruta de la confirmación cuelga de la ruta donde se llenó), (3) la vacante
+sigue pendiente en el tracker, (4) hay texto de agradecimiento («thank you for applying», «application submitted»,
+«gracias por postularte»…) **y** o bien la URL trae `thanks`/`confirmation`/`success`/`submitted` o el formulario, que se vio en esa misma carga de página, ya no está (una página de descripción sin formulario no cuenta).
+La lógica pura está en `matcher.js` (`confirmationSignals`, `isConfirmation`, `acceptConfirmation`).
+Cada señal se registra en la consola de la página (`JobAutoApply: señales de confirmación …`,
+`confirmación detectada por …`, `postulación registrada` o `NO registrada (motivo)`). **En la primera postulación real**,
+abre la consola (F12) en la página de «gracias» y comprueba qué señal salió; si no dispara, el botón «Ya la envié» sigue valiendo.
+
 ---
 
 ## 🔌 Conectar con el tracker (una sola vez)

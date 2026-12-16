@@ -27,13 +27,21 @@ const VACANTES = [{
 const pdf = (name) => ({ name, type: "application/pdf", data: Buffer.from(`%PDF-1.4 ${name}`).toString("base64") });
 const CVS = { EN: pdf("cv-en.pdf"), ES: pdf("cv-es.pdf") };
 
+const CONFIRMACION = fs.readFileSync(path.join(EXT, "test/fixtures/confirmacion.html"), "utf8");
 let trackerCalls = [];
+let trackerPosts = [];
+let pendientes = VACANTES; // lo que responde el tracker (la vacante deja de estar pendiente al marcarla)
 const tracker = http.createServer((req, res) => {
   trackerCalls.push(req.method);
-  res.setHeader("access-control-allow-origin", "*");
-  res.setHeader("access-control-allow-headers", "content-type, x-autofill-token");
-  res.setHeader("content-type", "application/json");
-  res.end(JSON.stringify({ vacantes: VACANTES }));
+  let body = "";
+  req.on("data", (c) => (body += c));
+  req.on("end", () => {
+    res.setHeader("access-control-allow-origin", "*");
+    res.setHeader("access-control-allow-headers", "content-type, x-autofill-token");
+    res.setHeader("content-type", "application/json");
+    if (req.method === "POST") trackerPosts.push(JSON.parse(body || "{}"));
+    res.end(JSON.stringify(req.method === "POST" ? { vacante: { id: 1 } } : { vacantes: pendientes }));
+  });
 });
 await new Promise((r) => tracker.listen(0, "127.0.0.1", r));
 
@@ -135,7 +143,53 @@ try {
   assert.equal(n.resume, "");
   assert.match(n.toast, /CV/);
 
-  console.log("OK: llenado automático");
+  // 5. Detector de confirmación: llenar la vacante, y al llegar a la página de «gracias» marcarla como postulada.
+  await setup();
+  await ctx.route("https://job-boards.greenhouse.io/acme/jobs/1234567/confirmation", (route) => route.fulfill({ contentType: "text/html", body: CONFIRMACION }));
+  const logs = [];
+  const watch = (p) => p.on("console", (m) => { if (m.text().startsWith("JobAutoApply:")) logs.push(m.text()); });
+  const until = async (re, ms = 20000) => {
+    for (let t = 0; t < ms; t += 200) {
+      if (logs.some((l) => re.test(l))) return;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    assert.fail(`no apareció en consola ${re}; hubo: ${logs.join(" | ")}`);
+  };
+
+  // 5a. Sin llenado previo en esa pestaña: la página de «gracias» sola no marca nada.
+  trackerPosts = [];
+  const solo = await ctx.newPage();
+  watch(solo);
+  await solo.goto(`${JOB}/confirmation`);
+  await until(/NO registrada \(sin-registro\)/);
+  assert.ok(logs.some((l) => /confirmación detectada por .*texto:/.test(l)), "registra qué señal disparó");
+  assert.equal(trackerPosts.length, 0, "sin llenado previo no se marca");
+
+  // 5b. Llenada en la pestaña y luego página de «gracias»: se marca con el id de la vacante.
+  logs.length = 0;
+  const flujo = await ctx.newPage();
+  watch(flujo);
+  await flujo.goto(JOB);
+  await flujo.waitForSelector("#job-autoapply-toast", { timeout: 25000 });
+  assert.equal(trackerPosts.length, 0, "llenar no marca");
+  await flujo.goto(`${JOB}/confirmation`);
+  await until(/postulación registrada \(vacante 1\)/);
+  assert.deepEqual(trackerPosts, [{ id: 1 }], "un solo POST con el id de la vacante");
+  assert.equal((await flujo.evaluate(() => window.__submits)) ?? 0, 0, "la extensión no envió nada");
+
+  // 5c. Si el tracker ya no la tiene pendiente (ya marcada), no se vuelve a marcar.
+  logs.length = 0; trackerPosts = [];
+  const otra = await ctx.newPage();
+  watch(otra);
+  await otra.goto(JOB);
+  await otra.waitForSelector("#job-autoapply-toast", { timeout: 25000 });
+  pendientes = [];
+  await otra.goto(`${JOB}/confirmation`);
+  await until(/NO registrada \(vacante-no-pendiente\)/);
+  assert.equal(trackerPosts.length, 0);
+  pendientes = VACANTES;
+
+  console.log("OK: llenado automático y detector de confirmación");
 } finally {
   await ctx.close();
   tracker.close();

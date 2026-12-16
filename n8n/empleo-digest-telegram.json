@@ -139,6 +139,18 @@
               "row": {
                 "buttons": [
                   {
+                    "text": "🚀 Postular",
+                    "additionalFields": {
+                      "callback_data": "=lanz:{{ $json.id }}"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
                     "text": "📋 Respuestas",
                     "additionalFields": {
                       "callback_data": "=resp:{{ $json.id }}"
@@ -238,7 +250,7 @@
         400
       ],
       "parameters": {
-        "jsCode": "// Solo callbacks del dueño, con forma exacta accion:id. Todo lo demás se ignora.\nconst CHAT = '__TELEGRAM_CHAT_ID__';\nconst q = $input.first().json.callback_query;\nif (!q || String(q.from?.id) !== CHAT || String(q.message?.chat?.id) !== CHAT) return [];\nconst m = /^(resp|post|desc):([1-9][0-9]{0,15})$/.exec(String(q.data ?? ''));\nif (!m) return [];\nreturn [{ json: { accion: m[1], id: m[2], cqId: String(q.id) } }];"
+        "jsCode": "// Solo callbacks del dueño, con forma exacta accion:id. Todo lo demás se ignora.\nconst CHAT = '__TELEGRAM_CHAT_ID__';\nconst q = $input.first().json.callback_query;\nif (!q || String(q.from?.id) !== CHAT || String(q.message?.chat?.id) !== CHAT) return [];\nconst m = /^(resp|post|desc|lanz):([1-9][0-9]{0,15})$/.exec(String(q.data ?? ''));\nif (!m) return [];\nreturn [{ json: { accion: m[1], id: m[2], cqId: String(q.id) } }];"
       }
     },
     {
@@ -338,6 +350,27 @@
                   }
                 ]
               }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "r-lanz",
+                    "leftValue": "={{ $('Code · Validar callback').first().json.accion }}",
+                    "rightValue": "lanz",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
             }
           ]
         },
@@ -379,7 +412,7 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "with u as (update empleo.vacantes set estado = 'postulada', fecha_postulacion = (now() at time zone 'America/Bogota')::date, fecha_seguimiento = (now() at time zone 'America/Bogota')::date + 7, actualizado_en = now(), notas = concat_ws(' | ', nullif(notas, ''), 'Postulada desde Telegram (' || (now() at time zone 'America/Bogota')::date || ').') where id = $1::bigint and estado in ('propuesta', 'nueva', 'vencida') returning empresa) select count(*)::int as cambiadas, max(empresa) as empresa from u",
+        "query": "with u as (update empleo.vacantes set estado = 'postulada', fecha_postulacion = (now() at time zone 'America/Bogota')::date, fecha_seguimiento = (now() at time zone 'America/Bogota')::date + 7, actualizado_en = now(), notas = concat_ws(' | ', nullif(notas, ''), 'Postulada desde Telegram (' || (now() at time zone 'America/Bogota')::date || ').') where id = $1::bigint and estado in ('propuesta', 'nueva', 'vencida', 'postular_solicitada') returning empresa) select count(*)::int as cambiadas, max(empresa) as empresa from u",
         "options": {
           "queryReplacement": "={{ [$('Code · Validar callback').first().json.id] }}"
         }
@@ -402,7 +435,30 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "with u as (update empleo.vacantes set estado = 'descartada_por_mi', actualizado_en = now(), notas = concat_ws(' | ', nullif(notas, ''), 'Descartada desde Telegram (' || (now() at time zone 'America/Bogota')::date || ').') where id = $1::bigint and estado in ('propuesta', 'nueva', 'vencida') returning empresa) select count(*)::int as cambiadas, max(empresa) as empresa from u",
+        "query": "with u as (update empleo.vacantes set estado = 'descartada_por_mi', actualizado_en = now(), notas = concat_ws(' | ', nullif(notas, ''), 'Descartada desde Telegram (' || (now() at time zone 'America/Bogota')::date || ').') where id = $1::bigint and estado in ('propuesta', 'nueva', 'vencida', 'postular_solicitada') returning empresa) select count(*)::int as cambiadas, max(empresa) as empresa from u",
+        "options": {
+          "queryReplacement": "={{ [$('Code · Validar callback').first().json.id] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_PG__",
+          "name": "Supabase (session pooler)"
+        }
+      }
+    },
+    {
+      "id": "postgressolicitarpostulacion",
+      "name": "Postgres · Solicitar postulación",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        880,
+        740
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with u as (update empleo.vacantes set estado = 'postular_solicitada', actualizado_en = now(), notas = concat_ws(' | ', nullif(notas, ''), 'Postulación remota solicitada desde Telegram (' || (now() at time zone 'America/Bogota')::date || ').') where id = $1::bigint and estado in ('propuesta', 'nueva', 'vencida') returning empresa) select count(*)::int as cambiadas, max(empresa) as empresa from u",
         "options": {
           "queryReplacement": "={{ [$('Code · Validar callback').first().json.id] }}"
         }
@@ -437,7 +493,7 @@
         500
       ],
       "parameters": {
-        "jsCode": "const CHAT = '__TELEGRAM_CHAT_ID__';\nconst esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst { accion, id } = $('Code · Validar callback').first().json;\nconst r = $input.first().json;\nlet texto = `Sin cambios: la vacante ${id} no existe o ya estaba resuelta.`;\nif (Number(r.cambiadas) === 1) {\n  texto = accion === 'post'\n    ? `✅ Postulada: ${esc(r.empresa)}. Seguimiento en 7 días.`\n    : `❌ Descartada: ${esc(r.empresa)}.`;\n}\nreturn [{ json: { chat_id: CHAT, texto } }];"
+        "jsCode": "const CHAT = '__TELEGRAM_CHAT_ID__';\nconst esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst { accion, id } = $('Code · Validar callback').first().json;\nconst r = $input.first().json;\nlet texto = `Sin cambios: la vacante ${id} no existe o ya estaba resuelta.`;\nif (Number(r.cambiadas) === 1) {\n  texto = {\n    post: `✅ Postulada: ${esc(r.empresa)}. Seguimiento en 7 días.`,\n    desc: `❌ Descartada: ${esc(r.empresa)}.`,\n    lanz: `🚀 Solicitada: ${esc(r.empresa)}. En un minuto te mando el enlace del navegador remoto.`,\n  }[accion];\n}\nreturn [{ json: { chat_id: CHAT, texto } }];"
       }
     },
     {
@@ -619,6 +675,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Postgres · Solicitar postulación",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -671,6 +734,17 @@
         [
           {
             "node": "Telegram · Confirmación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres · Solicitar postulación": {
+      "main": [
+        [
+          {
+            "node": "Code · Confirmar",
             "type": "main",
             "index": 0
           }
