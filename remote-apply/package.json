@@ -1,0 +1,11 @@
+{
+  "name": "job-autoapply-remote-apply",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Navegador con cabeza y la extensión cargada, para llenar una postulación y dejarla lista para que la persona la envíe",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "playwright": "1.65.2"
+  }
+}
