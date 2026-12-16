@@ -35,6 +35,13 @@ document.addEventListener("DOMContentLoaded", async () => {
   const inputPortfolio = document.getElementById("input-portfolio");
   const inputLocation = document.getElementById("input-location");
   const inputSalary = document.getElementById("input-salary");
+  const inputDiv = {
+    pronouns: document.getElementById("input-div-pronouns"),
+    gender: document.getElementById("input-div-gender"),
+    lgbtq: document.getElementById("input-div-lgbtq"),
+    ethnicity: document.getElementById("input-div-ethnicity"),
+    disability: document.getElementById("input-div-disability"),
+  };
   const inputCoverLetter = document.getElementById("input-coverletter");
 
   let currentProfile = null;
@@ -109,6 +116,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   }
 
+  document.getElementById("btn-options").addEventListener("click", () => chrome.runtime.openOptionsPage());
+
   vacanteSelect.addEventListener("change", renderVacanteInfo);
   btnReloadTracker.addEventListener("click", loadTracker);
 
@@ -171,6 +180,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     inputPortfolio.value = currentProfile.portfolio || "";
     inputLocation.value = currentProfile.location || "";
     inputSalary.value = currentProfile.salaryExpectation || "";
+    for (const k of Object.keys(inputDiv)) inputDiv[k].value = (currentProfile.diversity || {})[k] || "";
     inputCoverLetter.value = currentProfile.coverLetter || "";
   }
 
@@ -197,7 +207,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       try {
         await chrome.scripting.executeScript({
           target: { tabId: tab.id },
-          files: ["matcher.js", "content.js"]
+          files: ["matcher.js", "widgets.js", "content.js"]
         });
       } catch (err) {
         console.warn("Scripting execute error (posiblemente ya inyectado):", err);
@@ -259,13 +269,16 @@ document.addEventListener("DOMContentLoaded", async () => {
       // Re-asegurar que el content script esté listo
       await chrome.scripting.executeScript({
         target: { tabId: activeTab.id },
-        files: ["matcher.js", "content.js"]
+        files: ["matcher.js", "widgets.js", "content.js"]
       });
 
+      const vacante = selectedVacante();
+      const { cvFiles } = await chrome.storage.local.get("cvFiles");
       const response = await chrome.tabs.sendMessage(activeTab.id, {
         action: "auto_fill",
         profile: currentProfile,
-        vacante: selectedVacante()
+        vacante,
+        cv: (vacante && cvFiles?.[vacante.cv_sugerido]) || null
       });
 
       resultBox.classList.remove("hidden");
@@ -332,6 +345,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       portfolio: inputPortfolio.value.trim(),
       location: inputLocation.value.trim(),
       salaryExpectation: inputSalary.value.trim(),
+      diversity: Object.fromEntries(Object.entries(inputDiv).map(([k, el]) => [k, el.value.trim()])),
       coverLetter: inputCoverLetter.value.trim(),
       appUrl: currentProfile?.appUrl || "http://localhost:3000"
     };

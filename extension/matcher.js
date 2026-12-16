@@ -13,23 +13,41 @@
 
   // Respuestas que nunca se rellenan automáticamente: el dato falta y Santiago debe completarlo.
   const PENDING_RE = /\[\s*completar[^\]]*\]/i;
+  const SKIP_RE = /^\s*(dejar en blanco|dejar vacio|leave (it )?(blank|empty)|omitir|a tu criterio)\b/i;
 
   // Intenciones conocidas. Cada una se reconoce por regex sobre el texto normalizado
   // (minúsculas, sin tildes). El orden importa: la primera que coincide gana.
   const INTENTS = [
     { id: "sponsorship", re: /sponsor|h-?1b|visa status|visa sponsorship|patrocinio/ },
     { id: "local_auth", re: /(authori[sz]ed|eligible|legally|work authori[sz]ation).*(country of residence|colombia)|autorizad[oa].*(colombia|pais de residencia)/ },
-    { id: "us_auth", re: /(authori[sz]ed|eligible|legally).*(work).*(united states|u\.?s\.?a?\b|us\b)|work authori[sz]ation|autorizad[oa].*(trabajar|laborar)/ },
+    { id: "us_auth", re: /(authori[sz]ed|eligible|legally).*(work).*(united states|\busa\b|\bu\.s\.|\b(in|for) (the )?us\b)|work authori[sz]ation.*(united states|\busa\b|\bu\.s\.|in (the )?us\b)|(united states|\busa?\b|\bu\.s\.) work authori[sz]ation|autorizad[oa].*(trabajar|laborar).*(estados unidos|ee\.? ?uu)/ },
+    // Sin país nombrado no hay respuesta por defecto: la contesta la persona.
+    { id: "work_auth", re: /work authori[sz]ation|autorizad[oa].*(trabajar|laborar)/ },
     { id: "driver_license", re: /driver('?s)? license|licencia de conducir/ },
     { id: "relocate", re: /willing to relocate|relocation|dispuesto a reubicar/ },
     { id: "based", re: /where are you (based|located)|current location|country of residence|where do you (live|reside)|en que (pais|ciudad) (vives|resides)|ubicacion|^location$|^(location|city|country)\b/ },
     { id: "heard", re: /how did you (hear|find|learn)|where did you (hear|find)|como te enteraste|referral source|^source$/ },
     { id: "contractor", re: /independent contractor|as a contractor|contractor (basis|role|position|agreement)|\b1099\b|contratista/ },
     { id: "python_years", re: /(years|anos).*(python)|python.*(years|anos|experience)/ },
-    { id: "sql_years", re: /(years|anos).*(sql|pl\/?sql|oracle|database)|(sql|pl\/?sql|oracle).*(years|anos)/ },
+    { id: "sql_years", re: /(years|anos).*(\bsql\b|\bpl\/?sql\b|\boracle\b)|(\bsql\b|\bpl\/?sql\b|\boracle\b).*(years|anos)/ },
+    // "Name of current employer" (tracker) = "Confirm the name of the company where you work" (formulario).
+    { id: "employer", re: /company where you (currently )?(work|are working)|name of (the |your )?(current )?(employer|company)|current (employer|company)|empresa actual|empleador actual/ },
     { id: "consulting", re: /consult(ing|ancy)|agency/ },
     { id: "salary", re: /salary|compensation|pay expectation|expected (rate|pay)|hourly rate|rate expectation|expectativa salarial|aspiracion salarial|tarifa/ },
-    { id: "notice", re: /notice period|start date|when can you start|availability to start|earliest start|^availability$|disponibilidad|preaviso/ },
+    // Fecha concreta de inicio (se contesta con una fecha) frente a preaviso/disponibilidad (texto libre).
+    { id: "start_date", re: /start date|when can you start|when (will|can) you (be available|start)|available to (start|begin)|availability to start|earliest start|fecha de inicio/ },
+    { id: "notice", re: /notice period|^availability$|disponibilidad|preaviso/ },
+    // Declaraciones: solo valen si la pregunta es exactamente de ese tipo.
+    { id: "relatives", re: /(relatives|acquaintances|family members|familiares|parientes).*(work|employ|trabaj)/ },
+    { id: "accessibility", re: /accessib/ },
+    // Autodeclaración de diversidad (siempre opcional y siempre con respuesta fija de Santiago).
+    { id: "gender_identity", re: /gender identity|identidad de genero/ },
+    { id: "pronouns", re: /pronouns|pronombres/ },
+    { id: "lgbtq", re: /lgbt/ },
+    { id: "ethnicity", re: /self-?declare|ethnic|etnic|autodeclar/ },
+    { id: "disability", re: /person with disabilit|persona con discapacidad|have a disability|disability status/ },
+    // Consentimiento de datos para postular (no el de publicidad).
+    { id: "consent", re: /^(?!.*(marketing|newsletter|oportunidades|opportunities|redes sociales|social media|sms|whatsapp)).*((consent|consiento|concordo|acepto).*(personal data|datos personales)|(personal data|datos personales).*(consent|consiento|concordo|acepto))|^consent( terms?)?$/ },
     { id: "why_company", re: /why (do you want|are you interested|.*interested in)|why (join|work)|what (drew|attracts)|por que te interesa|por que quieres/ },
     { id: "excites", re: /what (kind of )?work excites|what excites you|que te motiva/ },
     { id: "hardest_bug", re: /hardest bug|toughest bug|most difficult (bug|problem)|tracked down/ },
@@ -41,6 +59,13 @@
     { id: "github", re: /github/ },
     { id: "cover_letter", re: /cover letter|carta de presentacion|additional information|anything else/ },
   ];
+
+  // Respuestas que no se pueden aproximar: solo valen si la pregunta es exactamente de ese tipo.
+  const LEGAL = new Set(["sponsorship", "local_auth", "us_auth", "work_auth"]);
+  const STRICT = new Set([...LEGAL, "python_years", "sql_years", "relatives", "accessibility", "consent", "pronouns", "gender_identity", "lgbtq", "ethnicity", "disability"]);
+  // Preguntas negadas o que dependen del país del puesto: las contesta la persona.
+  const TRICKY_RE = /\b(not|without)\b|\bsin (patrocinio|visa|autorizacion)\b|\bno (estas|esta|tienes)\b/;
+  const JOB_COUNTRY_RE = /country (where|in which|you are applying|you're applying)|country of (this|the) (position|role|job)|pais (donde|en el que)/;
 
   const STOPWORDS = new Set(
     (
@@ -54,7 +79,7 @@
       .normalize("NFD")
       .replace(/[̀-ͯ]/g, "")
       .toLowerCase()
-      .replace(/[*?¿!¡:"“”()]/g, " ")
+      .replace(/[*✱?¿!¡:"“”()]/g, " ")
       .replace(/\s+/g, " ")
       .trim();
   }
@@ -124,6 +149,8 @@
       limit,
       intent: detectIntent(question),
       pending: PENDING_RE.test(answer),
+      // "Dejar en blanco: …" es una instrucción: el campo opcional se omite sin marcarlo.
+      skip: SKIP_RE.test(answer),
       tokens: tokens(question),
     };
   }
@@ -144,6 +171,10 @@
     const labelIntent = detectIntent(label);
     const labelTokens = tokens(label);
     let best = null;
+    const plain = normalize(label);
+    if (LEGAL.has(labelIntent) && (TRICKY_RE.test(plain) || (labelIntent !== "sponsorship" && JOB_COUNTRY_RE.test(plain)))) return null;
+    // "Años con X": sin intención conocida, solo vale una pregunta del tracker idéntica.
+    const minOverlap = /\b(years|anos)\b/.test(plain) ? 1 : 0.6;
 
     for (const item of items) {
       let score = 0;
@@ -151,10 +182,10 @@
       if (labelIntent && item.intent === labelIntent) {
         score = 1;
         reason = `intent:${labelIntent}`;
-      } else {
+      } else if (!STRICT.has(item.intent) && !STRICT.has(labelIntent)) {
         // Además del título, la intención puede venir del cuerpo en el formato "- Etiqueta: …".
         const overlap = overlapScore(labelTokens, item.tokens);
-        if (overlap >= 0.6) {
+        if (overlap >= minOverlap) {
           score = 0.6 + overlap * 0.3;
           reason = `overlap:${overlap.toFixed(2)}`;
         }
@@ -179,14 +210,40 @@
     const yn = yesNoFromAnswer(answer);
     const norm = optionTexts.map(normalize);
     if (yn) {
-      const re = yn === "yes" ? /^(yes|si)\b/ : /^no\b/;
-      const idx = norm.findIndex((o) => re.test(o));
-      if (idx >= 0) return idx;
+      // "No, I will require sponsorship" afirma algo más que "no": solo vale el Sí o No a secas.
+      const re = yn === "yes" ? /^(yes|si)\.?$/ : /^no\.?$/;
+      const hits = norm.map((o, i) => (re.test(o) ? i : -1)).filter((i) => i >= 0);
+      if (hits.length) return hits.length === 1 ? hits[0] : -1;
     }
     // Coincidencia exacta o la opción contenida al inicio de la respuesta (p. ej. "Colombia").
     const na = normalize(answer);
     const exact = norm.findIndex((o) => o && (o === na || na.startsWith(o + " ") || na.startsWith(o + ",")));
-    return exact >= 0 ? exact : -1;
+    if (exact >= 0) return exact;
+    // Opciones largas ("Advanced. Example: …") frente a una respuesta corta con nota entre paréntesis:
+    // vale la opción que empieza por la respuesta (sin la nota), si es una sola.
+    const head = normalize(String(answer).replace(/\([^)]*\)/g, " "));
+    if (head.length < 3) return -1;
+    const starts = norm
+      .map((o, i) => (o.startsWith(head) && !/[a-z0-9]/.test(o.charAt(head.length) || "") ? i : -1))
+      .filter((i) => i >= 0);
+    return starts.length === 1 ? starts[0] : -1;
+  }
+
+  /**
+   * Para listas de países o ciudades: la única opción de Colombia o, si hay varias, la de su ciudad.
+   */
+  function pickPlace(optionTexts, location) {
+    const parts = String(location || "").split(",").map((p) => normalize(p).trim());
+    const city = parts[0];
+    const country = parts.length > 1 ? parts[parts.length - 1] : "";
+    if (!city) return -1;
+    const norm = optionTexts.map(normalize);
+    // Vale su ciudad en Colombia (Lever abrevia "COL") o la opción que es solo el país.
+    const inColombia = /(^|[^a-z])colombia([^a-z]|$)|,\s*col$/;
+    const isCity = new RegExp(`^${city.replace(/[^a-z ]/g, "")}([^a-z]|$)`);
+    const inCity = norm.findIndex((o) => isCity.test(o) && inColombia.test(o));
+    if (inCity >= 0) return inCity;
+    return norm.findIndex((o) => new RegExp(`^${country || "colombia"}(\\s*\\+\\s*\\d+)?$`).test(o));
   }
 
   /**
@@ -204,6 +261,7 @@
       "I don't have professional Python experience yet; I've used it in personal projects (a text-to-SQL RAG system with local LLMs, data work with Pandas/NumPy). My professional experience is 5+ years in SQL and PL/SQL/Oracle.",
     ],
     ["How many years of experience do you have with SQL?", "5+ years, professionally (SQL, PL/SQL, Oracle)."],
+    ["What is the name of your current employer?", "Open Intelligence"],
     ["Are you comfortable working as an independent contractor?", "Yes. I'm open to working as an independent contractor, paid in USD."],
   ].map(([q, a]) => makeItem(q, a, null));
 
@@ -232,15 +290,61 @@
    */
   function withDefaults(items, extras = []) {
     let result = items.slice();
-    for (const [q, a] of extras) {
+    for (const [q, a, alt] of extras) {
       if (!a) continue;
       const extra = makeItem(q, a, null);
+      if (alt) extra.alt = alt;
       if (!extra.intent || extra.pending) continue;
-      if (result.some((i) => i.intent === extra.intent && !i.pending)) continue;
+      if (result.some((i) => i.intent === extra.intent && !i.pending && !i.skip)) continue;
       result = result.filter((i) => i.intent !== extra.intent).concat(extra);
     }
     const have = new Set(result.map((i) => i.intent).filter(Boolean));
     return result.concat(DEFAULT_ANSWERS.filter((d) => !have.has(d.intent)));
+  }
+
+  // Fecha de hoy + 1 mes (preaviso de Santiago) como DD/MM/AAAA; el día se ajusta al fin de mes.
+  function startDate(now) {
+    const y = now.getFullYear();
+    const m = now.getMonth() + 1;
+    const lastDay = new Date(y, m + 1, 0).getDate();
+    const d = new Date(y, m, Math.min(now.getDate(), lastDay));
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+  }
+
+  // Respuestas que no cambian de una vacante a otra y que el tracker deja como [COMPLETAR].
+  // Decididas por Santiago (2026-12-15). Salario: 3.900 USD; en COP ≈ 3.494 COP/USD (15-dic-2026), redondeado.
+  // `profile.diversity` (género, LGBTQIAP+, etnia, discapacidad) vive solo en el almacenamiento local de la
+  // extensión: son datos sensibles y este repo es público, así que no hay valores por defecto aquí.
+  function fixedExtras(now = new Date(), profile = null) {
+    const d = (profile && profile.diversity) || {};
+    return [
+      ["What is your salary expectation?", "USD 3,900/month", { cop: "COP 13,600,000/month" }],
+      ["Availability start date", startDate(now)],
+      ["Do you have relatives or acquaintances working at the company?", "No"],
+      ["Do you require any type of accessibility?", "I do not require any accessibility"],
+      ["What are your pronouns?", d.pronouns],
+      ["Would you like to tell us your gender identity?", d.gender],
+      ["Are you part of the LGBTQIAP+ community?", d.lgbtq],
+      ["How would you self-declare your ethnic background?", d.ethnicity],
+      ["Are you a person with disabilities?", d.disability],
+    ].map(([q, a, alt]) => (a ? [q, String(a).trim(), alt] : [q, "", alt]));
+  }
+
+  // Respuesta a poner en un campo concreto: el salario cambia de moneda según lo que pida la etiqueta.
+  function answerFor(item, label) {
+    if (item.alt && item.alt.cop && /\bcop\b|peso|colombian/.test(normalize(label))) return item.alt.cop;
+    return item.answer;
+  }
+
+  // Casilla o desplegable que pide aceptar el tratamiento de los datos personales para esta postulación.
+  // Nunca el de publicidad: ofertas futuras, redes sociales, teléfono, boletines.
+  const DATA_RE = /personal data|datos personales|datos pessoais|personal information|privacy|privacidad|tratamiento de datos/;
+  const AGREE_RE = /consent|consiento|concordo|autorizo|acepto|accept|agree|acknowledge|declare/;
+  const PROMO_RE = /marketing|newsletter|promo|oportunidades|opportunities|redes sociales|social media|\bsms\b|whatsapp|enviar informacion|send (me )?(information|updates|emails?)|contact me|future (job|roles|positions)/;
+  function isDataConsent(label) {
+    const n = normalize(label);
+    return DATA_RE.test(n) && AGREE_RE.test(n) && !PROMO_RE.test(n);
   }
 
   function slug(text) {
@@ -264,7 +368,7 @@
   function matchVacante(tabUrl, vacantes) {
     const tabKey = urlKey(tabUrl);
     if (!tabKey) return null;
-    const linksOf = (v) => [v.url].concat(String(v.notas || "").match(/https?:\/\/[^\s|)"']+/g) || []);
+    const linksOf = (v) => [v.url].concat((String(v.notas || "").match(/https?:\/\/[^\s|)"']+/g) || []).map((l) => l.replace(/[.,;:]+$/, "")));
 
     for (const v of vacantes) {
       if (linksOf(v).some((l) => { const k = urlKey(l); return k && (tabKey === k || tabKey.startsWith(k + "/")); })) {
@@ -286,7 +390,28 @@
     return null;
   }
 
-  const api = { matchVacante, urlKey, withDefaults, sourceLabel, DEFAULT_ANSWERS, normalize, tokens, detectIntent, parseAnswers, matchQuestion, pickOption, yesNoFromAnswer, parseLimit, stripLimit, PENDING_RE };
+  // Identidad de una oferta: portal, empresa e identificador. null si la URL no es de una oferta concreta.
+  function jobKey(url) {
+    let u;
+    try { u = new URL(url); } catch { return null; }
+    const [company, a, b] = u.pathname.toLowerCase().split("/").filter(Boolean);
+    const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+    if (/^(job-)?boards(\.eu)?\.greenhouse\.io$/.test(u.hostname)) return a === "jobs" && /^\d+$/.test(b) ? `gh/${company}/${b}` : null;
+    if (/^jobs(\.eu)?\.lever\.co$/.test(u.hostname)) return uuid.test(a) ? `lever/${company}/${a}` : null;
+    if (u.hostname === "jobs.ashbyhq.com") return uuid.test(a) ? `ashby/${company}/${a}` : null;
+    return null;
+  }
+
+  // Para entregar datos sin clic: la oferta abierta tiene que ser la del tracker, no una parecida.
+  function matchExact(tabUrl, vacantes) {
+    const key = jobKey(tabUrl);
+    if (!key) return null;
+    return vacantes.find((v) => [v.url]
+      .concat(String(v.notas || "").match(/https?:\/\/[^\s|)"']+/g) || [])
+      .some((link) => jobKey(String(link).replace(/[.,;:]+$/, "")) === key)) || null;
+  }
+
+  const api = { isDataConsent, fixedExtras, answerFor, matchExact, pickPlace, matchVacante, urlKey, withDefaults, sourceLabel, DEFAULT_ANSWERS, normalize, tokens, detectIntent, parseAnswers, matchQuestion, pickOption, yesNoFromAnswer, parseLimit, stripLimit, PENDING_RE };
 
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.JobAutoApplyMatcher = api;

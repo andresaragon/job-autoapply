@@ -47,6 +47,7 @@
           <option value="">— Sin vacante: solo datos de contacto —</option>
         </select>
         <p id="vacante-info" class="hint"></p>
+        <button id="btn-options" type="button" class="btn-text">CV y llenado automático ⚙</button>
         <button id="btn-mark-applied" class="btn btn-success hidden">✓ Ya la envié: marcar como postulada</button>
         <details class="tracker-config">
           <summary>Conexión con el tracker</summary>
@@ -140,6 +141,14 @@
           <div class="form-group">
             <label for="input-salary">Expectativa salarial (se usa si el tracker no la trae)</label>
             <input type="text" id="input-salary" placeholder="USD 3,500/month, negotiable">
+          </div>
+          <div class="form-group">
+            <label for="input-div-gender">Autodeclaración (opcional, se guarda solo en este navegador)</label>
+            <input type="text" id="input-div-pronouns" placeholder="Pronombres, tal como la opción (si el tracker no los trae)">
+            <input type="text" id="input-div-gender" placeholder="Identidad de género, tal como la opción del formulario">
+            <input type="text" id="input-div-lgbtq" placeholder="¿LGBTQIAP+? (Yes / No / Prefer not to say)">
+            <input type="text" id="input-div-ethnicity" placeholder="Autodeclaración étnica, tal como la opción">
+            <input type="text" id="input-div-disability" placeholder="¿Discapacidad? (Yes / No)">
           </div>
           <div class="form-group">
             <label for="input-coverletter">Carta de Presentación (Texto opcional)</label>

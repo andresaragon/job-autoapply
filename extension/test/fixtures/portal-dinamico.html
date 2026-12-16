@@ -1,0 +1,124 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Fixture con widgets dinámicos</title></head>
+<body>
+<form id="application_form">
+  <div class="field"><label for="first_name">First Name*</label><input id="first_name" name="first_name" required></div>
+  <div class="field"><label for="email">Email*</label><input id="email" type="email" required></div>
+  <div class="field"><label for="phone">Phone</label><input id="phone" type="tel" value="+1 555 ya escrito"></div>
+
+  <!-- Imita react-select (Greenhouse): abre con el clic completo y borra lo escrito al salir. -->
+  <div class="field" data-widget="select" data-options='["Yes","No"]'><label id="l-contract" for="c_contract">Are you comfortable working as an independent contractor?*</label>
+    <div class="select__control"><div class="select__value"></div><input id="c_contract" role="combobox" aria-expanded="false" aria-required="true" aria-labelledby="l-contract"></div></div>
+  <div class="field" data-widget="select" data-options='["Yes","No"]'><label id="l-us" for="c_us">Are you legally authorized to work in the United States?*</label>
+    <div class="select__control"><div class="select__value"></div><input id="c_us" role="combobox" aria-expanded="false" aria-required="true" aria-labelledby="l-us"></div></div>
+  <div class="field" data-widget="select" data-options='["No, I will not","No, but I will later"]'><label id="l-amb" for="c_amb">Will you require visa sponsorship?*</label>
+    <div class="select__control"><div class="select__value"></div><input id="c_amb" role="combobox" aria-expanded="false" aria-required="true" aria-labelledby="l-amb"></div></div>
+  <div class="field" data-widget="select" data-options='["Yes","No"]'><label id="l-unk" for="c_unk">Do you have experience with dimensional modeling?*</label>
+    <div class="select__control"><div class="select__value"></div><input id="c_unk" role="combobox" aria-expanded="false" aria-required="true" aria-labelledby="l-unk"></div></div>
+  <div class="field" data-widget="select" data-options='["Chile+56","Colombia+57"]'><label id="l-country" for="c_country">Country*</label>
+    <div class="select__control"><div class="select__value"></div><input id="c_country" role="combobox" aria-expanded="false" aria-required="true" aria-labelledby="l-country"></div></div>
+
+  <!-- Imita el buscador de Ashby: las opciones aparecen al escribir y tardan en llegar. -->
+  <div class="field" data-widget="search" data-options='["California, United States","Cali, Valle del Cauca, Colombia"]'><label id="l-city" for="c_city">From which country will you work?*</label>
+    <input id="c_city" role="combobox" aria-expanded="false" aria-labelledby="l-city" placeholder="Start typing..."></div>
+
+  <!-- Imita la ubicación de Lever: si no se elige de la lista, se borra al salir. -->
+  <div class="field"><label for="location-input">Current location*</label>
+    <input class="location-input" id="location-input" name="location" required><input type="hidden" id="selected-location">
+    <div class="dropdown-container"><div class="dropdown-results"></div></div></div>
+
+  <!-- Imita Ashby: botones Sí/No sin type (serían submit) dentro del formulario. -->
+  <div class="field" data-widget="yesno"><label class="question">Will you now or in the future need sponsorship to work in your location?*</label>
+    <div><button data-q="sponsor" aria-pressed="false">Yes</button><button data-q="sponsor" aria-pressed="false">No</button></div></div>
+  <div class="field" data-widget="yesno"><label class="question">Have you used an Acme product in the last six months?*</label>
+    <div><button data-q="product" aria-pressed="false">Yes</button><button data-q="product" aria-pressed="false">No</button></div></div>
+
+  <ul style="display:none" role="listbox"><li role="option">Yes</li><li role="option">Colombia decoy</li></ul>
+
+  <ul class="application-question-list"><li class="application-question"><div class="application-label multiple-select">Pronouns</div><div class="application-field"><ul id="candidatePronounsCheckboxes"><div class="column-wrapper"><div class="table-row"><li class="column"><label><input type="checkbox" name="pronouns" value="He/him"><span>He/him</span></label></li><li class="column"><label><input type="checkbox" name="pronouns" value="They/them"><span>They/them</span></label></li><li class="column"><label><input type="checkbox" name="pronouns" value="Use name only"><span>Use name only</span></label></li></div></div></ul></div></li></ul>
+  <label><input type="checkbox" id="consent" required> I agree to the privacy policy</label>
+  <label><input type="checkbox" id="promo"> I agree to receive marketing emails about future job opportunities</label>
+  <div class="field"><label for="resume">Resume/CV*</label><input id="resume" type="file" required></div>
+  <div class="field"><label for="cover_letter">Cover Letter</label><input id="cover_letter" type="file"></div>
+  <button id="send">Submit Application</button>
+</form>
+<script>
+  window.__submits = 0;
+  window.__sendClicks = 0;
+  document.getElementById("application_form").addEventListener("submit", (e) => { e.preventDefault(); window.__submits++; });
+  document.getElementById("send").addEventListener("click", () => window.__sendClicks++);
+
+  for (const field of document.querySelectorAll("[data-widget=select], [data-widget=search]")) {
+    const search = field.dataset.widget === "search";
+    const input = field.querySelector("input");
+    const options = JSON.parse(field.dataset.options);
+    const close = () => {
+      document.getElementById(input.id + "-listbox")?.remove();
+      input.setAttribute("aria-expanded", "false");
+      input.removeAttribute("aria-controls");
+    };
+    const open = (list) => {
+      close();
+      const box = document.createElement("div");
+      box.id = input.id + "-listbox";
+      box.setAttribute("role", "listbox");
+      for (const text of list) {
+        const o = document.createElement("div");
+        o.setAttribute("role", "option");
+        o.textContent = text;
+        o.addEventListener("mousedown", (e) => e.preventDefault());
+        o.addEventListener("click", () => {
+          input.dataset.selected = text;
+          if (search) input.value = text;
+          else { input.value = ""; field.querySelector(".select__value").innerHTML = `<div class="select__single-value">${text}</div>`; }
+          close();
+        });
+        box.appendChild(o);
+      }
+      field.appendChild(box);
+      input.setAttribute("aria-expanded", "true");
+      input.setAttribute("aria-controls", box.id);
+    };
+    if (search) {
+      let timer;
+      input.addEventListener("input", () => {
+        clearTimeout(timer);
+        delete input.dataset.selected;
+        const q = input.value.toLowerCase();
+        timer = setTimeout(() => { const hit = q ? options.filter((o) => o.toLowerCase().includes(q)) : []; if (hit.length) open(hit); else close(); }, 300);
+      });
+    } else {
+      let down = false;
+      const control = field.querySelector(".select__control");
+      control.addEventListener("mousedown", () => (down = true));
+      control.addEventListener("mouseup", () => { if (down) open(options); down = false; });
+    }
+    input.addEventListener("blur", () => setTimeout(() => { if (!search) input.value = ""; else if (!input.dataset.selected) input.value = ""; close(); }, 100));
+  }
+
+  const lever = document.getElementById("location-input");
+  const picked = document.getElementById("selected-location");
+  const results = document.querySelector(".dropdown-results");
+  lever.addEventListener("input", () => {
+    picked.value = "";
+    setTimeout(() => {
+      results.innerHTML = "";
+      for (const text of ["Cali, Majune, MOZ", "Cali, Valle del Cauca, COL"].filter((o) => o.startsWith(lever.value))) {
+        const o = document.createElement("div");
+        o.className = "dropdown-location";
+        o.textContent = text;
+        o.addEventListener("mousedown", () => { lever.value = text; picked.value = text; results.innerHTML = ""; });
+        results.appendChild(o);
+      }
+    }, 300);
+  });
+  lever.addEventListener("blur", () => setTimeout(() => { if (!picked.value) lever.value = ""; }, 200));
+
+  for (const b of document.querySelectorAll("[data-q]")) {
+    b.addEventListener("click", (e) => {
+      e.preventDefault();
+      for (const other of document.querySelectorAll(`[data-q="${b.dataset.q}"]`)) other.setAttribute("aria-pressed", String(other === b));
+    });
+  }
+</script>
+</body></html>

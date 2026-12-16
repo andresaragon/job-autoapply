@@ -160,3 +160,316 @@ test("contratista y 'how did you hear' tienen respuesta por defecto", () => {
   assert.equal(M.sourceLabel("greenhouse"), "Online job board");
   assert.equal(M.sourceLabel(null), "");
 });
+
+test("con dos opciones del mismo sentido no elige ninguna", () => {
+  assert.equal(M.pickOption(["No, I will not", "No, but I will later"], "No. I'm based in Colombia."), -1);
+  assert.equal(M.pickOption(["Yes", "No"], "No. I'm based in Colombia."), 1);
+});
+
+test("el enlace de las notas vale aunque termine en coma o punto", () => {
+  const url = "https://jobs.ashbyhq.com/acme/0f0e0d0c-aaaa-bbbb-cccc-000000000000";
+  for (const fin of [",", "."]) {
+    const found = M.matchVacante(`${url}/application`, [{ id: "1", empresa: "X", url: "https://example.com", notas: `Formulario: ${url}${fin} Gap: x` }]);
+    assert.equal(found?.reason, "url");
+  }
+});
+
+test("elige su ciudad en la lista de un portal, nunca otra parecida", () => {
+  const lever = ["Cali, Valle del Cauca, COL", "Çalı, Bursa, TUR", "Cali, Majune, Niassa, MOZ"];
+  assert.equal(M.pickPlace(lever, "Cali, Colombia"), 0);
+  assert.equal(M.pickPlace(["California, United States", "Cali, Colorado, USA"], "Cali, Colombia"), -1);
+  assert.equal(M.pickPlace(["British Columbia", "Colombia+57"], "Cali, Colombia"), 1);
+});
+
+// ---- Hallazgos de la revisión independiente ---------------------------------
+
+const answerFor = (label) => M.matchQuestion(label, M.withDefaults([]))?.item.answer ?? null;
+
+test("preguntas legales dudosas o invertidas se dejan a mano", () => {
+  for (const label of [
+    "Are you legally authorized to work in the country where this position is located?",
+    "Are you NOT authorized to work in the United States?",
+    "Will you be able to work without visa sponsorship?",
+    "Are you eligible to work with us?",
+    "Are you legally authorized to work in Canada?",
+  ]) assert.equal(answerFor(label), null, label);
+  assert.match(answerFor("Are you legally authorized to work in the US?"), /^No/);
+  assert.match(answerFor("Are you authorized to work in the U.S.?"), /^No/);
+  assert.match(answerFor("Will you now or in the future require sponsorship?"), /^No/);
+});
+
+test("un Sí o No que afirma algo más no se elige", () => {
+  const options = ["Yes, I am authorized", "No, I will require sponsorship now or in the future"];
+  assert.equal(M.pickOption(options, "No. I'm based in Colombia."), -1);
+});
+
+test("años con otra tecnología no heredan los de SQL o Python", () => {
+  for (const label of [
+    "How many years of experience do you have with NoSQL databases?",
+    "How many years of experience do you have with PostgreSQL?",
+    "How many years of experience do you have working with Java?",
+  ]) assert.equal(answerFor(label), null, label);
+  assert.match(answerFor("How many years of SQL experience do you have?"), /^5\+/);
+});
+
+test("el llenado automático exige la misma oferta, no algo parecido", () => {
+  const uuid = "0f0e0d0c-aaaa-bbbb-cccc-000000000000";
+  const v = (url, notas = "") => [{ id: "1", empresa: "Acme", url, notas }];
+  const gh = "https://job-boards.greenhouse.io/acme/jobs/91234567";
+  assert.ok(M.matchExact("https://boards.greenhouse.io/acme/jobs/91234567?gh_src=x", v(gh)));
+  assert.equal(M.matchExact("https://job-boards.greenhouse.io/evil/jobs/1234567", v(gh)), null);
+  assert.equal(M.matchExact("https://job-boards.greenhouse.io/evil/jobs/91234567", v(gh)), null);
+  assert.equal(M.matchExact(`https://jobs.ashbyhq.com/otra/${uuid}`, v("https://x.com", "https://jobs.ashbyhq.com")), null);
+  assert.equal(M.matchExact(`https://jobs.lever.co/acme/${uuid}`, v("https://jobs.lever.co/acme")), null);
+  assert.ok(M.matchExact(`https://jobs.lever.co/acme/${uuid}/apply`, v("https://x.com", `Formulario: https://jobs.lever.co/acme/${uuid}, Gap`)));
+});
+
+test("no elige una ciudad que no es la suya", () => {
+  assert.equal(M.pickPlace(["Bogotá, Colombia", "São Paulo, Brazil"], "Cali, Colombia"), -1);
+  assert.equal(M.pickPlace(["Calima, Valle, Colombia", "Cali, Valle, Colombia"], "Cali, Colombia"), 1);
+  assert.equal(M.pickPlace(["Col. Roma Norte, Ciudad de México"], "Cali, Colombia"), -1);
+  assert.equal(M.pickPlace(["Argentina", "Colombia"], "Cali, Colombia"), 1);
+});
+
+test("autorización para trabajar sin país no se responde con la de EE.UU.", () => {
+  for (const label of [
+    "Do you have valid work authorization for the country you are applying in?",
+    "Do you have work authorization?",
+    "¿Estás legalmente autorizado para trabajar?",
+    "Are you authorized to work in the country you're applying to?",
+  ]) assert.equal(answerFor(label), null, label);
+  assert.match(answerFor("Do you have US work authorization?"), /^No/);
+  assert.match(answerFor("Do you have work authorization in the United States?"), /^No/);
+  assert.match(answerFor("¿Estás autorizado para trabajar en Estados Unidos?"), /^No/);
+});
+
+test("el país es la última parte de la ubicación del perfil", () => {
+  assert.equal(M.pickPlace(["Argentina", "Colombia"], "Cali, Valle del Cauca, Colombia"), 1);
+});
+
+// Etiquetas reales de CI&T (Lever, 15-dic-2026) frente a los títulos del tracker.
+const CIT = `### Name of current employer ✱
+Open Intelligence
+
+### Availability start date ✱ (DD/MM/AAAA)
+[COMPLETAR: fecha concreta]
+
+### Relatives, close friends, or acquaintances working at CI&T ✱ (Yes/No)
+[COMPLETAR: Sí/No]`;
+
+test("empresa actual y fecha de inicio se emparejan aunque la redacción difiera", () => {
+  const items = M.parseAnswers(CIT);
+  const empresa = M.matchQuestion(
+    "Confirm the name of the company where you work / Confirme o nome da empresa em que você trabalha atualmente",
+    items
+  );
+  assert.ok(empresa, "sin match para la empresa actual");
+  assert.equal(empresa.item.answer, "Open Intelligence");
+  assert.equal(empresa.item.pending, false);
+
+  const inicio = M.matchQuestion("When will you be available to start working with us? (DD/MM/AAAA)", items);
+  assert.ok(inicio, "sin match para la fecha de inicio");
+  assert.equal(inicio.item.pending, true); // el dato falta: no se rellena, se pide a mano
+});
+
+test("la empresa actual no se confunde con otras preguntas", () => {
+  const items = M.parseAnswers(CIT);
+  assert.equal(M.matchQuestion("Why do you want to work at our company?", items), null);
+  assert.equal(M.matchQuestion("Do you have any relatives who currently work at CI&T?", items)?.item.pending ?? true, true);
+});
+
+// Datos fijos de Santiago (15-dic-2026): cubren los [COMPLETAR] que se repiten en cada vacante.
+const TRACKER_PENDIENTES = `### Availability start date ✱ (DD/MM/AAAA)
+[COMPLETAR: fecha concreta]
+
+### Relatives, close friends, or acquaintances working at CI&T ✱ (Yes/No)
+[COMPLETAR: Sí/No]
+
+### Accessibility needs ✱
+[COMPLETAR: elige tú]
+
+### Salary expectation ✱ (bruto, en pesos colombianos)
+[COMPLETAR: expectativa en COP]
+
+### Gender identity / LGBTQIAP+ / Ethnic self-declaration / Disability (opcionales)
+A tu criterio (puedes elegir "Prefer not to say").`;
+
+function conFijos(now = new Date(2026, 11, 15)) {
+  return M.withDefaults(M.parseAnswers(TRACKER_PENDIENTES), M.fixedExtras(now));
+}
+
+test("fecha de inicio = hoy + 1 mes, con el día ajustado al fin de mes", () => {
+  const dia = (d) => M.fixedExtras(d).find(([q]) => /start date/i.test(q))[1];
+  assert.equal(dia(new Date(2026, 11, 15)), "15/01/2027");
+  assert.equal(dia(new Date(2026, 0, 31)), "28/02/2026");
+  assert.equal(dia(new Date(2028, 0, 31)), "29/02/2028");
+  assert.equal(dia(new Date(2026, 11, 31)), "31/01/2027");
+});
+
+test("los datos fijos reemplazan los [COMPLETAR] del tracker", () => {
+  const items = conFijos();
+  const ask = (label) => M.matchQuestion(label, items);
+
+  const inicio = ask("When will you be available to start working with us? (DD/MM/AAAA)");
+  assert.equal(inicio.item.pending, false);
+  assert.equal(inicio.item.answer, "15/01/2027");
+
+  const familiares = ask("Do you have any relatives (such as parents, in-laws), close friends, or acquaintances who currently work at CI&T?");
+  assert.equal(familiares.item.pending, false);
+  assert.equal(familiares.item.answer, "No");
+  assert.equal(M.pickOption(["Yes", "No"], familiares.item.answer), 1);
+
+  const acceso = ask("Do you require any type of accessibility for the selection process and/or in your daily life?");
+  assert.equal(acceso.item.pending, false);
+  assert.equal(acceso.item.answer, "I do not require any accessibility");
+  assert.equal(M.pickOption(["I require some accessibility", "I do not require any accessibility"], acceso.item.answer), 1);
+});
+
+test("el encabezado opcional de discapacidad/género no se cuela como respuesta de accesibilidad", () => {
+  const items = conFijos();
+  const acceso = M.matchQuestion("Do you require any type of accessibility?", items);
+  assert.doesNotMatch(acceso.item.answer, /criterio/i);
+  assert.equal(M.matchQuestion("Disability status", items)?.item.answer ?? null, null);
+});
+
+test("el salario sale en USD o en COP según lo que pida el campo", () => {
+  const items = conFijos();
+  const usd = M.matchQuestion("What is your salary expectation?", items);
+  assert.equal(M.answerFor(usd.item, "What is your salary expectation?"), "USD 3,900/month");
+  for (const label of ["Expectativa salarial en pesos colombianos", "Salary expectation (COP)", "Desired salary in Colombian pesos"]) {
+    const m = M.matchQuestion(label, items);
+    assert.equal(M.answerFor(m.item, label), "COP 13,600,000/month", label);
+  }
+});
+
+test("el salario fijo manda sobre el del perfil (un USD del perfil no puede ir a un campo en pesos)", () => {
+  const items = M.withDefaults(M.parseAnswers(TRACKER_PENDIENTES), [...M.fixedExtras(new Date(2026, 11, 15)), ["What is your salary expectation?", "USD 4000/month, negotiable"]]);
+  const label = "What is your salary expectation? (please inform the gross amount in Colombian Pesos)";
+  const m = M.matchQuestion(label, items);
+  assert.equal(M.answerFor(m.item, label), "COP 13,600,000/month");
+});
+
+const NIVELES = [
+  "Select...",
+  "Basic. Example: I understand basic sentences and can introduce myself.",
+  "Intermediate I. Example: I can participate in meetings, but I partially understand what has been said.",
+  "Intermediate II. Example: I can participate in meetings and discuss topics with the support of colleagues.",
+  "Advanced. Example: I can actively participate in conversations about familiar topics.",
+  "Proficient. Example: I can lead discussions, provide detailed explanations, and negotiate effectively.",
+];
+
+test("elige la opción que empieza por la respuesta (nivel de idioma de CI&T)", () => {
+  assert.equal(M.pickOption(NIVELES, "Advanced  (tu nivel es B2/C1; si la descripción de \"Advanced\" no te encaja, elige la más cercana)"), 4);
+  assert.equal(M.pickOption(NIVELES, "Proficient (nativo)"), 5);
+  assert.equal(M.pickOption(NIVELES, "Advanced"), 4);
+});
+
+test("no adivina cuando la respuesta corta cuadra con varias opciones o con ninguna", () => {
+  assert.equal(M.pickOption(NIVELES, "Intermediate"), -1); // I y II
+  assert.equal(M.pickOption(NIVELES, "Native"), -1);
+  assert.equal(M.pickOption(["Remote", "Remote-first hybrid"], "Remote"), 0); // la exacta gana
+});
+
+test("la pregunta de discapacidad no recibe la respuesta de accesibilidad", () => {
+  const items = conFijos();
+  const m = M.matchQuestion("To understand better your necessities or any accommodations you need for our process & interviews, we would like to know if you are a person with disabilities?", items);
+  assert.equal(m, null);
+});
+
+test("«notice period» no recibe una fecha", () => {
+  const items = conFijos();
+  const m = M.matchQuestion("What is your notice period?", items);
+  assert.ok(!m || m.item.answer !== "15/01/2027");
+});
+
+test("la empresa actual tiene respuesta por defecto", () => {
+  const m = M.matchQuestion("What is the name of your current employer?", M.withDefaults([], []));
+  assert.equal(m.item.answer, "Open Intelligence");
+});
+
+// Consentimiento de datos para postular (Santiago, 15-dic-2026: debe quedar marcado solo).
+const CONSENT_SELECT = "By selecting the option below, I declare that I have read, understood, and agree to the terms of this document, and I consent to the processing of my personal data by CI&T and Lever for the purposes described herein. Read the document here: https://drive.google.com/file/d/1dMaskYl2VD1AtN9MfiHrZiA-YFYwq8aI/view";
+const CONSENT_RECLUTAMIENTO = "Concordo que mis datos personales sean almacenados y procesados por CI&T o terceros, exclusivamente para fines de reclutamiento y selección";
+const CONSENT_MARKETING = "Autorizo a CI&T a enviar información a través de redes sociales, teléfono y correo electrónico sobre nuevas oportunidades de empleo.";
+
+test("reconoce el consentimiento de datos para postular y no el de publicidad", () => {
+  assert.equal(M.isDataConsent(CONSENT_SELECT), true);
+  assert.equal(M.isDataConsent(CONSENT_RECLUTAMIENTO), true);
+  assert.equal(M.isDataConsent(CONSENT_MARKETING), false);
+  assert.equal(M.isDataConsent("I agree to receive marketing emails and the processing of my personal data for promotions"), false);
+  assert.equal(M.isDataConsent("I certify that I am over 18"), false);
+});
+
+test("el desplegable de consentimiento se empareja con «Consent Term» y elige la única opción", () => {
+  const items = M.parseAnswers(`### Consent Term ✱
+"I have read and accept the terms of this consent for the processing of my personal data by CI&T." (las casillas opcionales, a tu criterio)`);
+  const m = M.matchQuestion(CONSENT_SELECT, items);
+  assert.ok(m, "sin match para el consentimiento");
+  const opciones = ["Select...", "I have read and accept the terms of this consent for the processing of my personal data by CI&T."];
+  assert.equal(M.pickOption(opciones, M.answerFor(m.item, CONSENT_SELECT)), 1);
+  assert.equal(M.matchQuestion(CONSENT_MARKETING, items), null);
+});
+
+test("«Dejar en blanco» del tracker es una instrucción de omitir, no una respuesta", () => {
+  const items = M.parseAnswers(`### How did you hear about the job opening? (opcional)
+Dejar en blanco: la encontré en el portal de empleo de CI&T (Lever) y ninguna opción corresponde.
+
+### Where are you based?
+Cali, Colombia`);
+  const m = M.matchQuestion("How did you hear about our job opening?", items);
+  assert.equal(m.item.skip, true);
+  assert.equal(M.matchQuestion("Where are you based?", items).item.skip, false);
+});
+
+// Autodeclaración de diversidad: sale del perfil local, nunca del repo. Valores de prueba neutros.
+const PERFIL_DIV = { diversity: { gender: "Prefer not to say", lgbtq: "Prefer not to say", ethnicity: "I do not wish to disclose", disability: "Yes" } };
+const DIV = {
+  genero: ["Would you like to tell us your gender identity? We ask about gender identity to better understand and support the diverse identities of our employees and to ensure our workplace is inclusive.",
+    ["Cisgender Man", "Cisgender Woman", "Transgender Man", "Transgender Woman", "Non-Binary", "Prefer not to say", "Other"], "Prefer not to say"],
+  lgbt: ["Are you part of the LGBTQIAP+ community?", ["Yes", "No", "Prefer not to say"], "Prefer not to say"],
+  etnia: ["How would you self-declare? Collecting information on ethnic backgrounds allows us to ensure our diversity and inclusion efforts are effective and to address any potential disparities.",
+    ["Black, Afro-Colombian, Raizal, Palenquero (NARP)", "Gypsy or room", "Indigenous", "Non Ethnic Population", "I do not wish to disclose", "Not Declared"], "I do not wish to disclose"],
+  discap: ["To understand better your necessities or any accommodations you need for our process & interviews, we would like to know if you are a person with disabilities?", ["Yes", "No"], "Yes"],
+};
+const conDiv = () => M.withDefaults(M.parseAnswers(TRACKER_PENDIENTES), M.fixedExtras(new Date(2026, 11, 15), PERFIL_DIV));
+
+test("las preguntas de diversidad se responden con lo que trae el perfil local", () => {
+  const items = conDiv();
+  for (const [clave, [label, opciones, esperada]] of Object.entries(DIV)) {
+    const m = M.matchQuestion(label, items);
+    assert.ok(m, `sin match: ${clave}`);
+    assert.equal(m.item.pending, false, clave);
+    assert.equal(opciones[M.pickOption(opciones, M.answerFor(m.item, label))], esperada, clave);
+  }
+});
+
+test("sin datos de diversidad en el perfil no se responde nada (ni queda el «A tu criterio» del tracker)", () => {
+  const items = M.withDefaults(M.parseAnswers(TRACKER_PENDIENTES), M.fixedExtras(new Date(2026, 11, 15), {}));
+  for (const [, [label, opciones]] of Object.entries(DIV)) {
+    const m = M.matchQuestion(label, items);
+    assert.ok(!m || m.item.skip, label); // el elemento «A tu criterio» es skip: el campo opcional se omite
+  }
+});
+
+test("el tipo de discapacidad («si aplica») se deja vacío", () => {
+  assert.equal(M.matchQuestion("If applicable, please tell us what type of disability you have:", conDiv()), null);
+});
+
+// Pronombres (casillas de Lever): salen del tracker o, si no, del perfil local.
+const PRONOMBRES = ["He/him", "She/her", "They/them", "Xe/xem", "Ze/hir", "Ey/em", "Hir/hir", "Fae/faer", "Hu/hu"];
+
+test("pronombres: el tracker manda y elige una sola casilla, aunque la respuesta lleve una nota", () => {
+  const items = M.withDefaults(M.parseAnswers(`### Pronouns (opcional)
+He/him (el banco dice He/His; este formulario solo ofrece He/him)`), M.fixedExtras(new Date(2026, 11, 15), {}));
+  const m = M.matchQuestion("Pronouns", items);
+  assert.ok(m, "sin match para Pronouns");
+  assert.equal(PRONOMBRES[M.pickOption(PRONOMBRES, M.answerFor(m.item, "Pronouns"))], "He/him");
+});
+
+test("pronombres: sin respuesta del tracker se usan los del perfil local; sin ninguno no se marca nada", () => {
+  const conPerfil = M.withDefaults([], M.fixedExtras(new Date(2026, 11, 15), { diversity: { pronouns: "They/them" } }));
+  const m = M.matchQuestion("Pronouns", conPerfil);
+  assert.equal(PRONOMBRES[M.pickOption(PRONOMBRES, m.item.answer)], "They/them");
+  const sin = M.withDefaults([], M.fixedExtras(new Date(2026, 11, 15), {}));
+  assert.equal(M.matchQuestion("Pronouns", sin), null);
+});

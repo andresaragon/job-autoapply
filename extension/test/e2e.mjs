@@ -45,6 +45,7 @@ await new Promise((r) => server.listen(0, "127.0.0.1", r));
 
 const ctx = await chromium.launchPersistentContext("", {
   headless: false,
+  executablePath: process.env.CHROMIUM_PATH || undefined,
   args: ["--headless=new", `--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
   viewport: { width: 1100, height: 1300 },
 });
@@ -56,7 +57,7 @@ try {
 
   const result = await sw.evaluate(async ({ profile, vacante }) => {
     const [tab] = await chrome.tabs.query({ url: "http://localhost/*" });
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["matcher.js", "content.js"] });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["matcher.js", "widgets.js", "content.js"] });
     return chrome.tabs.sendMessage(tab.id, { action: "auto_fill", profile, vacante });
   }, { profile: PROFILE, vacante: VACANTE });
 
@@ -94,7 +95,7 @@ try {
   assert.match(fields.q2.value, /^Based in Colombia/);
   ok("q3", "No"); // autorizado en EE.UU.
   ok("q4", "No"); // visa
-  ok("q7", PROFILE.salaryExpectation); // el tracker trae [completar]: se usa el del perfil
+  ok("q7", "USD 3,900/month"); // el tracker trae [completar]: manda el salario fijo (15-dic-2026), no el del perfil
   ok("cover_letter_text", VACANTE.carta);
   ok("q6", "LinkedIn"); // How did you hear about us? — sale de la fuente del tracker
   review("q8"); // driver's license — obligatoria sin respuesta
