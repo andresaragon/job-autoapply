@@ -69,6 +69,7 @@ test("nunca responde autorización EE.UU. con la respuesta de ubicación", () =>
 test("no inventa match para preguntas desconocidas", () => {
   const items = M.withDefaults(M.parseAnswers(NEW_FORMAT));
   assert.equal(M.matchQuestion("Do you have a driver's license?", items), null);
+  assert.equal(M.matchQuestion("Are you willing to relocate?", items), null);
   assert.equal(M.matchQuestion("Pronouns", items), null);
 });
 
@@ -102,6 +103,24 @@ test("detecta disponibilidad de reubicación y selecciona No cuando viene en la 
   assert.equal(m.item.answer, "No. I am seeking 100% remote positions from Colombia.");
   assert.equal(M.pickOption(["Yes", "No"], m.item.answer), 1);
   assert.equal(M.detectIntent("¿Estás dispuesto a reubicar?"), "relocate");
+});
+
+test("no asume licencia ni reubicación sin respuesta explícita, pero respeta respuestas del perfil", () => {
+  const defaults = M.withDefaults([]);
+  assert.equal(M.matchQuestion("Do you have a driver's license?", defaults), null);
+  assert.equal(M.matchQuestion("Are you willing to relocate?", defaults), null);
+
+  const profileAnswers = M.withDefaults([], [
+    ["Do you have a driver's license?", "Yes"],
+    ["Are you willing to relocate?", "No. I am seeking 100% remote positions from Colombia."],
+  ]);
+  const license = M.matchQuestion("Do you have a driver's license?", profileAnswers);
+  const relocation = M.matchQuestion("Are you willing to relocate?", profileAnswers);
+
+  assert.equal(license.item.answer, "Yes");
+  assert.equal(M.pickOption(["No", "Yes"], license.item.answer), 1);
+  assert.equal(relocation.item.answer, "No. I am seeking 100% remote positions from Colombia.");
+  assert.equal(M.pickOption(["Yes", "No"], relocation.item.answer), 1);
 });
 
 test("distingue autorización laboral local de autorización estadounidense", () => {
