@@ -479,7 +479,7 @@ const LEVER_OK = "https://jobs.lever.co/ciandt/41b478c7-0579-4750-b824-78d3469ad
 const GRACIAS = "Thanks for applying! Application submitted. We'll be in touch.";
 
 test("confirmación: texto y URL de «thanks» juntos son señal suficiente", () => {
-  const s = M.confirmationSignals({ url: LEVER_OK, text: GRACIAS, formPresent: false });
+  const s = M.confirmationSignals({ url: LEVER_OK, text: GRACIAS, formPresent: false, formSeen: true });
   assert.deepEqual(s.filter((x) => x.startsWith("url:")), ["url:thanks"]);
   assert.ok(s.some((x) => x.startsWith("texto:")));
   assert.ok(s.includes("sin-formulario"));
@@ -487,7 +487,7 @@ test("confirmación: texto y URL de «thanks» juntos son señal suficiente", ()
 });
 
 test("confirmación: texto en español y sin cambio de URL (Ashby) vale si el formulario ya no está", () => {
-  const s = M.confirmationSignals({ url: "https://jobs.ashbyhq.com/acme/0b1c2d3e-0000-4000-8000-123456789abc/application", text: "¡Gracias por postularte! Hemos recibido tu postulación.", formPresent: false });
+  const s = M.confirmationSignals({ url: "https://jobs.ashbyhq.com/acme/0b1c2d3e-0000-4000-8000-123456789abc/application", text: "¡Gracias por postularte! Hemos recibido tu postulación.", formPresent: false, formSeen: true });
   assert.deepEqual(s.filter((x) => x.startsWith("url:")), []);
   assert.equal(M.isConfirmation(s), true);
 });
@@ -500,8 +500,16 @@ test("confirmación: el texto solo no basta si el formulario sigue ahí y la URL
 
 test("confirmación: la URL sola o el formulario ausente solos no bastan", () => {
   assert.equal(M.isConfirmation(M.confirmationSignals({ url: LEVER_OK, text: "Algo distinto", formPresent: true })), false);
-  assert.equal(M.isConfirmation(M.confirmationSignals({ url: "https://jobs.lever.co/acme/41b478c7-0579-4750-b824-78d3469adef5", text: "Cargando…", formPresent: false })), false);
-  assert.equal(M.isConfirmation(M.confirmationSignals({ url: LEVER_OK, text: "", formPresent: false })), false);
+  assert.equal(M.isConfirmation(M.confirmationSignals({ url: "https://jobs.lever.co/acme/41b478c7-0579-4750-b824-78d3469adef5", text: "Cargando…", formPresent: false, formSeen: true })), false);
+  assert.equal(M.isConfirmation(M.confirmationSignals({ url: LEVER_OK, text: "", formPresent: false, formSeen: true })), false);
+});
+
+test("confirmación: una página de descripción con frases de agradecimiento no cuenta si el formulario nunca se vio en ella", () => {
+  const url = "https://jobs.lever.co/acme/41b478c7-0579-4750-b824-78d3469adef5";
+  const texto = "Once your application is submitted, our team will review it. Thank you for applying early.";
+  const s = M.confirmationSignals({ url, text: texto, formPresent: false, formSeen: false });
+  assert.equal(M.isConfirmation(s), false);
+  assert.equal(s.includes("sin-formulario"), false);
 });
 
 test("confirmación: «success» o «thanks» como nombre de empresa (primer segmento) no cuenta como señal de URL", () => {
@@ -530,6 +538,14 @@ test("aceptar confirmación: rechaza sin registro de llenado, con registro viejo
   assert.equal(M.acceptConfirmation({ ...base, now: REC.ts + 4 * 3600_000 }).reason, "registro-viejo");
   assert.equal(M.acceptConfirmation({ ...base, url: "https://jobs.lever.co/otra/41b478c7-0579-4750-b824-78d3469adef5/thanks" }).reason, "otra-empresa");
   assert.equal(M.acceptConfirmation({ ...base, url: "https://jobs.ashbyhq.com/ciandt/x/success" }).reason, "otro-portal");
+});
+
+test("aceptar confirmación: otra oferta de la misma empresa no vale, ni la raíz de la empresa", () => {
+  assert.equal(M.acceptConfirmation({ ...base, url: "https://jobs.lever.co/ciandt/aaaaaaaa-0579-4750-b824-78d3469adef5/thanks" }).reason, "otra-oferta");
+  assert.equal(M.acceptConfirmation({ ...base, url: "https://jobs.lever.co/ciandt/thanks" }).reason, "otra-oferta");
+  const gh = { vacanteId: "7", url: "https://job-boards.greenhouse.io/acme/jobs/1234567", ts: REC.ts };
+  assert.equal(M.acceptConfirmation({ ...base, record: gh, url: "https://job-boards.greenhouse.io/acme/jobs/1234567/confirmation" }).ok, true);
+  assert.equal(M.acceptConfirmation({ ...base, record: gh, url: "https://job-boards.greenhouse.io/acme/jobs/9999999/confirmation" }).reason, "otra-oferta");
 });
 
 test("aceptar confirmación: la vacante tiene que seguir pendiente en el tracker (no se marca dos veces)", () => {

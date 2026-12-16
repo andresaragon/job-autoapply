@@ -42,14 +42,19 @@ poner("perfil.json", JSON.stringify({ fullName: "Ada Prueba", firstName: "Ada", 
 poner("tracker_url", trackerUrl);
 poner("tracker_token", TOKEN);
 poner("cv-es.pdf", "%PDF-1.4 cv es");
+poner("telegram_bot_token", "123:no-debe-llegar-al-contenedor");
 // El portal simulado «envía» solo 25 s después de cargar: navega a su página de gracias (lo que haría la persona).
 const portal = fs.readFileSync(path.join(EXT, "test/fixtures/portal-dinamico.html"), "utf8").replace("</body>", `<script>setTimeout(() => { location.href = ${JSON.stringify(JOB + "/confirmation")}; }, 25000);</script></body>`);
-poner("portal.html", portal);
-poner("confirmacion.html", fs.readFileSync(path.join(EXT, "test/fixtures/confirmacion.html")));
-poner("paginas.json", JSON.stringify({ [JOB]: "/run/secrets/portal.html", [`${JOB}/confirmation`]: "/run/secrets/confirmacion.html" }));
+// Las páginas simuladas van en otra carpeta (el contenedor solo recibe perfil, token y CV de la de secretos).
+const mock = fs.mkdtempSync(path.join(os.tmpdir(), "mock-"));
+fs.chmodSync(mock, 0o755);
+const ponerMock = (n, c) => fs.writeFileSync(path.join(mock, n), c, { mode: 0o644 });
+ponerMock("portal.html", portal);
+ponerMock("confirmacion.html", fs.readFileSync(path.join(EXT, "test/fixtures/confirmacion.html")));
+ponerMock("paginas.json", JSON.stringify({ [JOB]: "/mock/portal.html", [`${JOB}/confirmation`]: "/mock/confirmacion.html" }));
 
 const p = spawn(path.join(AQUI, "../run.sh"), ["--url", JOB, "--secrets", sec, "--image", IMAGEN, "--port", "6080", "--timeout-min", "3",
-  "--docker-arg", "--network=host", "--docker-arg", "-e", "--docker-arg", "MOCK_PAGES_FILE=/run/secrets/paginas.json"], { stdio: ["ignore", "pipe", "pipe"] });
+  "--docker-arg", "--network=host", "--docker-arg", "-e", "--docker-arg", "MOCK_PAGES_FILE=/mock/paginas.json", "--docker-arg", "-v", "--docker-arg", `${mock}:/mock:ro`], { stdio: ["ignore", "pipe", "pipe"] });
 const eventos = [];
 let buf = "";
 let nombre = "";
@@ -74,6 +79,9 @@ try {
   assert.equal(insp.Memory, 1536 * 1024 * 1024);
   assert.equal(insp.NanoCpus, 1e9);
   assert.equal(insp.ReadonlyRootfs, true);
+  // Solo los secretos que el navegador necesita; el resto de la carpeta (p. ej. el token del bot) no llega.
+  const monts = JSON.parse(execFileSync("docker", ["inspect", nombre]))[0].Mounts.map((m) => m.Destination).sort();
+  assert.deepEqual(monts, ["/mock", "/run/secrets/cv-es.pdf", "/run/secrets/perfil.json", "/run/secrets/tracker_token"].sort());
   assert.deepEqual(insp.CapDrop, ["ALL"]);
 
   // noVNC: se conecta con un navegador del anfitrión y se ve el Chromium remoto. Contraseña mala = no entra.
@@ -107,4 +115,5 @@ try {
   if (nombre) { try { execFileSync("docker", ["kill", nombre], { stdio: "ignore" }); } catch { /* ya terminó */ } }
   srv.close();
   fs.rmSync(sec, { recursive: true, force: true });
+  fs.rmSync(mock, { recursive: true, force: true });
 }

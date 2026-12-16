@@ -9,7 +9,7 @@
 #            --dry-run       imprime el comando de docker (sin secretos) y no lo ejecuta
 #            --docker-arg X  argumento extra de docker run (repetible; SOLO para pruebas locales)
 #
-# Carpeta de secretos (modo 700; cada archivo 600), NUNCA dentro del repo:
+# Carpeta de secretos (modo 700; cada archivo 600), NUNCA dentro del repo. Al contenedor solo van perfil.json, tracker_token y los CV:
 #   perfil.json      candidateProfile de la extensión (con `diversity`)
 #   tracker_url      https://<proyecto>.supabase.co/functions/v1/empleo-autofill
 #   tracker_token    el AUTOFILL_TOKEN
@@ -34,6 +34,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [[ "$url" =~ ^https://[^[:space:]]+$ ]] || { echo "--url debe ser https" >&2; exit 2; }
+# (El lanzador comprueba además que el host sea de Greenhouse, Lever o Ashby.)
 [[ "$port" =~ ^[0-9]+$ && "$minutos" =~ ^[0-9]+$ && "$minutos" -ge 1 && "$minutos" -le 30 ]] || { echo "--port y --timeout-min (1-30) deben ser números" >&2; exit 2; }
 
 # Permisos: la carpeta y los archivos solo los lee su dueño.
@@ -46,12 +47,17 @@ for f in "$secrets"/*; do
   case "$(stat -c %a "$f")" in 600|400) ;; *) echo "permisos inseguros (usa 600): $f" >&2; exit 2;; esac
 done
 
+# Solo se monta lo que el navegador necesita (no el token del bot de Telegram ni otros secretos del anfitrión).
+montajes=()
+for f in perfil.json tracker_token; do montajes+=(-v "$secrets/$f:/run/secrets/$f:ro"); done
+
 # Un CV por archivo cv-<clave>.pdf.
 cvs=()
 for f in "$secrets"/cv-*.pdf; do
   [ -e "$f" ] || continue
   clave="$(basename "$f" .pdf)"; clave="${clave#cv-}"; clave="$(echo "$clave" | tr 'a-z-' 'A-Z_')"
   cvs+=(-e "CV_${clave}_FILE=/run/secrets/$(basename "$f")")
+  montajes+=(-v "$f:/run/secrets/$(basename "$f"):ro")
 done
 
 pw="$(head -c 256 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | cut -c1-8)"
@@ -64,7 +70,7 @@ args=(run --rm --init --name "$name"
   --cap-drop=ALL --security-opt=no-new-privileges
   --read-only --tmpfs /tmp:rw,exec,nosuid,size=512m
   -p "127.0.0.1:${port}:6080"
-  -v "$secrets:/run/secrets:ro"
+  "${montajes[@]}"
   -e VNC_PASSWORD -e JOB_URL="$url" -e TIMEOUT_MIN="$minutos"
   -e CANDIDATE_PROFILE_FILE=/run/secrets/perfil.json
   -e TRACKER_URL="$(tr -d '[:space:]' < "$secrets/tracker_url")"

@@ -427,7 +427,9 @@
   ];
   const CONFIRMATION_MAX_AGE_MS = 3 * 3600_000;
 
-  function confirmationSignals({ url, text, formPresent }) {
+  // formSeen: el formulario estuvo visible antes en esta misma carga de página (Ashby cambia de pantalla sin recargar).
+  // Sin eso, «no hay formulario» es lo normal en una página de descripción y no prueba nada.
+  function confirmationSignals({ url, text, formPresent, formSeen }) {
     const signals = [];
     let u = null;
     try { u = new URL(url); } catch { /* sin señales de URL */ }
@@ -441,7 +443,7 @@
     const n = normalize(text);
     const found = THANKS_TEXT.find(([, re]) => re.test(n));
     if (found) signals.push("texto:" + found[0]);
-    if (!formPresent) signals.push("sin-formulario");
+    if (!formPresent && formSeen) signals.push("sin-formulario");
     return signals;
   }
 
@@ -458,8 +460,12 @@
     let a, b;
     try { a = new URL(record.url); b = new URL(url); } catch { return { ok: false, reason: "url-invalida" }; }
     if (a.hostname !== b.hostname) return { ok: false, reason: "otro-portal" };
-    const company = (x) => x.pathname.toLowerCase().split("/").filter(Boolean)[0] || "";
-    if (!company(a) || company(a) !== company(b)) return { ok: false, reason: "otra-empresa" };
+    const segs = (x) => x.pathname.toLowerCase().split("/").filter(Boolean);
+    const sa = segs(a), sb = segs(b);
+    if (!sa[0] || sa[0] !== sb[0]) return { ok: false, reason: "otra-empresa" };
+    // Misma oferta: la ruta de la confirmación cuelga de la ruta donde se llenó (sin su /apply final).
+    while (/^(apply|application|applications)$/.test(sa[sa.length - 1] || "")) sa.pop();
+    if (sa.length < 2 || !sa.every((seg, i) => sb[i] === seg)) return { ok: false, reason: "otra-oferta" };
     const id = String(record.vacanteId);
     if (!(pending || []).some((v) => String(v.id) === id)) return { ok: false, reason: "vacante-no-pendiente" };
     return { ok: true, id, reason: "ok" };

@@ -23,6 +23,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -77,6 +78,17 @@ def log(evento, **datos):
         f.write(json.dumps({"t": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "evento": evento, **datos}, ensure_ascii=False) + "\n")
 
 
+def https_permitida(c):
+    """True si es https, sin usuario, puerto ni caracteres raros, y el host (según un parser) es un portal soportado."""
+    if not isinstance(c, str) or re.search(r"[\\\s\x00-\x1f]", c) or not c.startswith("https://"):
+        return False
+    try:
+        u = urllib.parse.urlsplit(c)
+        return bool(u.hostname) and u.username is None and u.password is None and u.port is None and bool(PORTALES.search(u.hostname.lower()))
+    except ValueError:
+        return False
+
+
 def formulario_url(v):
     """Enlace https del formulario en un portal soportado, o None."""
     notas = str(v.get("notas") or "")
@@ -87,8 +99,7 @@ def formulario_url(v):
     candidatos.append(str(v.get("url") or ""))
     for c in candidatos:
         c = c.rstrip(".,;:")
-        m = re.match(r"^https://([^/:?#@\s]+)(?:[/?#]\S*)?$", c)
-        if m and PORTALES.search(m.group(1).lower()):
+        if https_permitida(c):
             return c
     return None
 
@@ -116,11 +127,20 @@ def intentos(id_, sumar=False):
     return datos.get(str(id_), 0)
 
 
+def olvidar_intentos(id_):
+    f = ESTADO / "intentos.json"
+    if f.exists():
+        datos = json.loads(f.read_text())
+        datos.pop(str(id_), None)
+        f.write_text(json.dumps(datos))
+
+
 def lanzar(v, url):
     id_, nombre = str(v["id"]), f"{esc(v.get('empresa'))} — {esc(v.get('titulo'))}"
     base = leer("novnc_base_url").rstrip("/")
     p = subprocess.Popen([RUN_SH, "--url", url], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     visto = {"novnc": False}
+    info = {}
     for linea in p.stdout:
         try:
             e = json.loads(linea)
@@ -128,7 +148,10 @@ def lanzar(v, url):
             continue
         ev = e.get("evento")
         if ev == "novnc":
+            info.update(e)  # run.sh lo imprime antes de arrancar docker: el aviso espera a «pantalla_lista»
+        elif ev == "pantalla_lista" and info:
             visto["novnc"] = True
+            e = info
             log("novnc", id=id_, contenedor=e.get("contenedor"))  # sin la contraseña
             telegram(f"🖥 <b>{nombre}</b>\nAbre el navegador remoto (solo por Tailscale):\n{esc(base)}{esc(e.get('ruta'))}\n"
                      f"Contraseña de esta sesión: <code>{esc(e.get('password'))}</code>\n"
@@ -164,24 +187,32 @@ def pasada():
     for v in pendientes:
         id_ = str(v["id"])
         if intentos(id_) >= MAX_INTENTOS:
+            # Sin esto la fila quedaría solicitada para siempre (no vence ni sale en el digest).
+            olvidar_intentos(id_)
+            log("tope_de_intentos", id=id_)
+            nombre = f"{esc(v.get('empresa'))} — {esc(v.get('titulo'))}"
+            if devolver(id_) == 200:
+                telegram(f"⚠️ <b>{nombre}</b>: {MAX_INTENTOS} intentos sin confirmar. La devolví a propuestas; si ya la enviaste, toca «Postulé».", botones(id_))
             continue
         intentos(id_, sumar=True)
         url = formulario_url(v)
         nombre = f"{esc(v.get('empresa'))} — {esc(v.get('titulo'))}"
         if not url:
-            devolver(id_)
+            devuelta = devolver(id_) == 200
             log("sin_enlace", id=id_)
-            telegram(f"⚠️ <b>{nombre}</b>: no tiene un enlace de formulario en Greenhouse, Lever o Ashby. La devolví a propuestas.", botones(id_)[1:])
+            telegram(f"⚠️ <b>{nombre}</b>: no tiene un enlace de formulario en Greenhouse, Lever o Ashby." + (" La devolví a propuestas." if devuelta else ""), botones(id_)[1:])
             continue
         log("lanzando", id=id_)
         codigo, novnc, detalle = lanzar(v, url)
         if codigo == 0:
             telegram(f"✅ <b>{nombre}</b>: postulación confirmada y marcada como postulada.")
         else:
-            devolver(id_)
-            log("sin_confirmar", id=id_, codigo=codigo)
+            devuelta = devolver(id_) == 200
+            log("sin_confirmar", id=id_, codigo=codigo, devuelta=devuelta)
             motivo = "no se pudo abrir el navegador remoto" if not novnc else "el navegador remoto se cerró sin confirmar el envío"
-            telegram(f"⏹ <b>{nombre}</b>: {motivo} (código {codigo}). La devolví a propuestas. Si ya enviaste la postulación, toca «Postulé».", botones(id_))
+            # 409: la fila ya no estaba solicitada (p. ej. la extensión la marcó justo al final): no se dice que se devolvió.
+            cola = "La devolví a propuestas." if devuelta else "La vacante ya no estaba en «solicitada» (quizá ya quedó marcada)."
+            telegram(f"⏹ <b>{nombre}</b>: {motivo} (código {codigo}). {cola} Si ya enviaste la postulación, toca «Postulé».", botones(id_))
             if detalle.strip() and not novnc:
                 log("detalle", id=id_, stderr=detalle.strip()[-300:])
         return 0  # un contenedor por pasada

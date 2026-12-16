@@ -824,13 +824,15 @@
     const matcher = window.JobAutoApplyMatcher;
     const seen = new Set();
     let sent = null;
+    let formSeen = false;
     const deadline = Date.now() + 30 * 60_000;
     const timer = setInterval(async () => {
       if (Date.now() > deadline) return clearInterval(timer);
       const url = window.location.href;
       const text = (document.body && document.body.innerText || "").slice(0, 6000);
       const formPresent = [...document.querySelectorAll("input[type='email'], input[type='file'], textarea")].some(isVisible);
-      const signals = matcher.confirmationSignals({ url, text, formPresent });
+      if (formPresent) formSeen = true;
+      const signals = matcher.confirmationSignals({ url, text, formPresent, formSeen });
       const key = url + "|" + signals.join(",");
       if (signals.some((x) => x !== "sin-formulario") && !seen.has(key)) {
         seen.add(key);

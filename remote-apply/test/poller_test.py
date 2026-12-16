@@ -20,6 +20,7 @@ PASS = "Ab3dEf9Z"
 
 class Fake(BaseHTTPRequestHandler):
     vacantes, posts, telegram = [], [], []
+    devolver_codigo = 200
 
     def log_message(self, *a):
         pass
@@ -42,6 +43,12 @@ class Fake(BaseHTTPRequestHandler):
             Fake.telegram.append(cuerpo)
             return self._send({"ok": True})
         Fake.posts.append(cuerpo)
+        if cuerpo.get("accion") == "devolver" and Fake.devolver_codigo != 200:
+            return self._send({"error": "x"}, Fake.devolver_codigo)
+        if cuerpo.get("accion") == "devolver":
+            for v in Fake.vacantes:
+                if v["id"] == cuerpo["id"]:
+                    v["estado"] = "propuesta"
         self._send({"vacante": {"id": cuerpo["id"]}})
 
 
@@ -69,13 +76,13 @@ class PollerTest(unittest.TestCase):
             (sec / n).write_text(c)
         self.run_log = self.tmp / "llamadas"
         self.run_sh = self.tmp / "run.sh"
-        self.set_run("0", ["novnc", "llenado", "confirmada"])
+        self.set_run("0", ["novnc", "pantalla", "llenado", "confirmada"])
         poller.SECRETOS, poller.ESTADO, poller.RUN_SH, poller.TELEGRAM = sec, self.tmp / "estado", str(self.run_sh), self.base
         Fake.vacantes, Fake.posts, Fake.telegram = [], [], []
 
     def set_run(self, codigo, eventos):
         lineas = {"novnc": '{"evento":"novnc","puerto":6080,"ruta":"/vnc.html?autoconnect=1&resize=scale","password":"%s","contenedor":"c1"}' % PASS,
-                  "llenado": '{"evento":"llenado"}', "captcha": '{"evento":"captcha","presente":true}', "confirmada": '{"evento":"confirmada"}',
+                  "pantalla": '{"evento":"pantalla_lista"}', "llenado": '{"evento":"llenado"}', "captcha": '{"evento":"captcha","presente":true}', "confirmada": '{"evento":"confirmada"}',
                   "timeout": '{"evento":"timeout"}'}
         cuerpo = "\n".join(f"echo '{lineas[e]}'" for e in eventos)
         self.run_sh.write_text(f"#!/bin/bash\necho \"$@\" >> {self.run_log}\n{cuerpo}\nexit {codigo}\n")
@@ -108,7 +115,7 @@ class PollerTest(unittest.TestCase):
 
     def test_sin_confirmar_devuelve_la_fila_y_ofrece_botones(self):
         Fake.vacantes = [vacante()]
-        self.set_run("10", ["novnc", "llenado", "captcha", "timeout"])
+        self.set_run("10", ["novnc", "pantalla", "llenado", "captcha", "timeout"])
         poller.pasada()
         self.assertEqual(Fake.posts, [{"id": 7, "accion": "devolver"}])
         ultimo = Fake.telegram[-1]
@@ -117,6 +124,43 @@ class PollerTest(unittest.TestCase):
         self.assertIn("Postulé", ultimo["text"])
         self.assertTrue(any("CAPTCHA" in t for t in self.textos()))
         self.assertIn('"evento": "captcha"', (poller.ESTADO / "eventos.jsonl").read_text(), "se mide la fricción")
+
+    def test_la_contrasena_solo_se_manda_cuando_la_pantalla_esta_lista(self):
+        Fake.vacantes = [vacante()]
+        self.set_run("1", ["novnc"])  # docker falla antes de arrancar el contenedor: no hay enlace que mandar
+        poller.pasada()
+        self.assertFalse(any(PASS in t for t in self.textos()))
+        self.assertIn("no se pudo abrir", self.textos()[-1])
+
+    def test_devolver_con_409_no_dice_que_la_devolvio(self):
+        Fake.vacantes = [vacante()]
+        self.set_run("10", ["novnc", "pantalla", "timeout"])
+        Fake.devolver_codigo = 409
+        try:
+            poller.pasada()
+        finally:
+            Fake.devolver_codigo = 200
+        self.assertNotIn("La devolví", Fake.telegram[-1]["text"])
+        self.assertIn("ya no estaba", Fake.telegram[-1]["text"])
+
+    def test_en_el_tope_de_intentos_la_fila_se_devuelve_y_se_avisa(self):
+        # Caso real: «devolver» falla (tracker caído) y la fila sigue solicitada pasada tras pasada.
+        Fake.vacantes = [vacante()]
+        self.set_run("10", ["novnc", "pantalla", "timeout"])
+        Fake.devolver_codigo = 500
+        try:
+            for _ in range(poller.MAX_INTENTOS):
+                poller.pasada()
+        finally:
+            Fake.devolver_codigo = 200
+        Fake.posts, Fake.telegram = [], []
+        poller.pasada()  # 4.º intento: ya no se lanza, se devuelve y se avisa
+        self.assertEqual(len(self.llamadas()), poller.MAX_INTENTOS)
+        self.assertEqual(Fake.posts, [{"id": 7, "accion": "devolver"}])
+        self.assertIn("intentos sin confirmar", Fake.telegram[-1]["text"])
+        Fake.vacantes[0]["estado"] = "postular_solicitada"  # la persona vuelve a tocar Postular
+        poller.pasada()  # el contador se reinició: se lanza otra vez
+        self.assertEqual(len(self.llamadas()), poller.MAX_INTENTOS + 1)
 
     def test_no_arranca_el_contenedor(self):
         Fake.vacantes = [vacante()]
@@ -128,7 +172,8 @@ class PollerTest(unittest.TestCase):
     def test_enlaces_no_soportados_no_lanzan_nada(self):
         for notas, url in [("sin enlace", "https://www.linkedin.com/jobs/view/1"), ("Formulario: http://jobs.lever.co/a/b", "http://jobs.lever.co/a/b"),
                            ("Formulario: https://evil.com/jobs.lever.co/a", "https://evil.com/x"), ("Formulario: https://jobs.lever.co.evil.com/a", None),
-                           ("Formulario: https://user@jobs.lever.co/a", None)]:
+                           ("Formulario: https://user@jobs.lever.co/a", None), ("Formulario: https://evil.com\\.lever.co/apply", None),
+                           ("Formulario: https://jobs.lever.co:8443/a", None)]:
             Fake.vacantes, Fake.posts, Fake.telegram = [vacante(notas=notas, url=url)], [], []
             (poller.ESTADO / "intentos.json").unlink(missing_ok=True)
             poller.pasada()

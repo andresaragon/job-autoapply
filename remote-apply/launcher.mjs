@@ -61,6 +61,9 @@ export function validarUrl(u) {
   let url;
   try { url = new URL(u); } catch { throw new Error("JOB_URL no es una URL"); }
   if (url.protocol !== "https:") throw new Error("JOB_URL debe ser https");
+  if (url.username || url.password || url.port) throw new Error("JOB_URL no admite usuario ni puerto");
+  // Solo donde actúa la extensión; el host se lee ya normalizado por el parser (evil.com\\.lever.co => evil.com).
+  if (!/(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com)$/.test(url.hostname)) throw new Error("JOB_URL no es de Greenhouse, Lever ni Ashby");
   return url.href;
 }
 

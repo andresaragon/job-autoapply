@@ -11,6 +11,8 @@ describe("empleo-autofill: estado postular_solicitada", () => {
     const q = sql.find((x) => x.startsWith("select"))!;
     expect(q).toMatch(/select id, estado,/);
     expect(q).toContain("where estado in ('propuesta', 'postular_solicitada')");
+    // Las solicitadas van primero: el límite de 30 no puede dejar fuera una vacante antigua que se pidió con Postular.
+    expect(q).toContain("order by (estado = 'postular_solicitada') desc, creado_en desc");
   });
 
   it("marcar postulada acepta propuesta y postular_solicitada y nada más", () => {

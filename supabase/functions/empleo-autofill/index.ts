@@ -55,7 +55,7 @@ Deno.serve(async (req) => {
         select id, estado, fuente, empresa, titulo, url, fuente_job_id, notas, carta, respuestas_sugeridas, cv_sugerido, relacion, salario, creado_en
         from empleo.vacantes
         where estado in ('propuesta', 'postular_solicitada')
-        order by creado_en desc
+        order by (estado = 'postular_solicitada') desc, creado_en desc
         limit 30`;
       return json({ vacantes: rows });
     }

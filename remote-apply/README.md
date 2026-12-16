@@ -35,7 +35,7 @@ node remote-apply/test/container.mjs job-autoapply-remote:test            # cont
 `~/.config/postular-remoto/` (o `$REMOTE_APPLY_SECRETS`), `chmod 700`; cada archivo `chmod 600`:
 `perfil.json` (el `candidateProfile` de la extensión, con `diversity`), `tracker_url`, `tracker_token`,
 `cv-es.pdf`, `cv-en.pdf` (la clave del nombre es el `cv_sugerido` del tracker), y para el poller:
-`telegram_bot_token`, `telegram_chat_id`, `novnc_base_url`. `run.sh` se niega a correr con permisos más abiertos.
+`telegram_bot_token`, `telegram_chat_id`, `novnc_base_url`. `run.sh` se niega a correr con permisos más abiertos. Al contenedor solo se montan `perfil.json`, `tracker_token` y los CV: el token del bot de Telegram nunca entra.
 Un valor de entorno de Docker admite 128 KB como máximo y un CV lo supera: por eso los archivos.
 
 ## Instalación en el VPS (NADA de esto está hecho)
@@ -79,7 +79,9 @@ Tailscale a nivel de red, sin tocar este código (necesita un equipo en casa sie
 - **Chromium sin sandbox interno** (`--no-sandbox` es el valor por defecto de Playwright en contenedores): el aislamiento es el
   contenedor (usuario sin privilegios, `--cap-drop=ALL`, `no-new-privileges`, sistema de archivos de solo lectura, 1,5 GB, 1 CPU, 512 procesos).
 - El contenedor tiene salida a Internet (necesita el portal y el tracker). Quien abre páginas de empleo ahí es la persona.
-- El poller solo abre enlaces https de Greenhouse, Lever o Ashby (donde actúa la extensión).
+- El poller y el lanzador solo abren enlaces https de Greenhouse, Lever o Ashby (donde actúa la extensión), comprobando el host con un parser de URL (sin usuario, puerto ni `\\`).
+- Una fila no se queda colgada: tras 3 intentos sin confirmar el poller la devuelve a `propuesta` y avisa; `empleo-autofill` lista primero las `postular_solicitada`, así el límite de 30 no las oculta.
+- La contraseña y el enlace se mandan solo cuando el contenedor avisa que la pantalla está lista.
 
 ## Sin verificar
 - **arm64**: la imagen solo se construyó y probó en amd64. Playwright ofrece Chromium para linux-arm64 (la URL existe, 208 MB)

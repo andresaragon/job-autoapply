@@ -40,9 +40,9 @@ test("configuración inválida: sin perfil, sin email, tracker en http público 
   assert.throws(() => armarAlmacen({ ...base(), TRACKER_TOKEN_FILE: undefined }), /TRACKER/);
 });
 
-test("JOB_URL: solo https", () => {
+test("JOB_URL: solo https y solo Greenhouse, Lever o Ashby", () => {
   assert.equal(validarUrl(JOB), JOB);
-  for (const u of ["http://x.com/a", "javascript:alert(1)", "file:///etc/passwd", "no es url", undefined]) assert.throws(() => validarUrl(u), u);
+  for (const u of ["https://evil.com/a", "https://evil.com\\.lever.co/apply", "https://jobs.lever.co.evil.com/a", "https://user@jobs.lever.co/a", "https://jobs.lever.co:8443/a", "http://x.com/a", "javascript:alert(1)", "file:///etc/passwd", "no es url", undefined]) assert.throws(() => validarUrl(u), u);
 });
 
 test("el lanzador nunca envía: no hay clics, teclas, escritura ni submit en su código", () => {
