@@ -42,8 +42,7 @@ Un valor de entorno de Docker admite 128 KB como máximo y un CV lo supera: por 
 1. **Tailscale** en el VPS (la persona inicia sesión) y publicar noVNC solo en la tailnet, por ejemplo
    `tailscale serve --bg --https=6080 http://127.0.0.1:6080`; `novnc_base_url` = `https://<máquina>.<tailnet>.ts.net:6080`.
    (Sintaxis de `tailscale serve` sin verificar en esa versión.) Nunca abrir el puerto en el firewall público.
-2. Construir la imagen **en el VPS** (arm64): `remote-apply/build.sh`. Ojo con el disco: la imagen descomprimida pesa ~2 GB y el
-   VPS tenía el 78 % de 45 GB usado.
+2. Construir la imagen **en el VPS** (arm64): `remote-apply/build.sh`. Ojo con el disco: la imagen descomprimida pesa ~2 GB; comprueba el espacio libre antes.
 3. Crear la carpeta de secretos y copiar el perfil, los CV y los tokens.
 4. Temporizador de systemd (usuario con acceso a Docker; no el de n8n):
    ```ini

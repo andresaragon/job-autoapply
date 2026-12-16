@@ -160,7 +160,7 @@ describe("botón Postular (postulación remota)", () => {
 
   it("confirma la solicitud, y distingue cuando no cambió nada", () => {
     const c = (r: any) => correr(f, "Code · Confirmar", [r], { "Code · Validar callback": { accion: "lanz", id: "7" } }, CHAT)[0].texto;
-    expect(c({ cambiadas: 1, empresa: "E<" })).toMatch(/Solicitada.*E&lt;.*enlace/s);
+    expect(c({ cambiadas: 1, empresa: "E<" })).toMatch(/Solicitada[\s\S]*E&lt;[\s\S]*enlace/);
     expect(c({ cambiadas: 0, empresa: null })).toMatch(/sin cambios/i);
   });
 
