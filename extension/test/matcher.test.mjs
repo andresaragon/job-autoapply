@@ -243,6 +243,14 @@ test("el llenado automático exige la misma oferta, no algo parecido", () => {
   assert.ok(M.matchExact(`https://jobs.lever.co/acme/${uuid}/apply`, v("https://x.com", `Formulario: https://jobs.lever.co/acme/${uuid}, Gap`)));
 });
 
+test("reconoce «Santiago de Cali» como su ciudad, sin confundirla con otras Santiago", () => {
+  assert.equal(M.pickPlace(["Santiago de Cali, Valle del Cauca, Colombia"], "Cali, Colombia"), 0);
+  assert.equal(M.pickPlace(["Santiago, Chile", "Santiago de Cali, COL", "Santiago de Compostela, Spain"], "Cali, Colombia"), 1);
+  assert.equal(M.pickPlace(["Santiago de Cali, Valle, Mexico", "Santiago de Chile"], "Cali, Colombia"), -1);
+  assert.deepEqual(M.cityNames("Cali, Colombia"), ["cali", "santiago de cali"]);
+  assert.deepEqual(M.cityNames("Bogotá, Colombia"), ["bogota"]);
+});
+
 test("no elige una ciudad que no es la suya", () => {
   assert.equal(M.pickPlace(["Bogotá, Colombia", "São Paulo, Brazil"], "Cali, Colombia"), -1);
   assert.equal(M.pickPlace(["Calima, Valle, Colombia", "Cali, Valle, Colombia"], "Cali, Colombia"), 1);
