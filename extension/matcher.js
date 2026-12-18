@@ -232,6 +232,15 @@
   /**
    * Para listas de países o ciudades: la única opción de Colombia o, si hay varias, la de su ciudad.
    */
+  // Nombre oficial con el que algunos portales listan la ciudad.
+  const CITY_ALIASES = { cali: ["santiago de cali"] };
+
+  /** Nombres con los que se puede buscar o reconocer su ciudad: el del perfil y los alias. */
+  function cityNames(location) {
+    const city = normalize(String(location || "").split(",")[0]);
+    return city ? [city, ...(CITY_ALIASES[city] || [])] : [];
+  }
+
   function pickPlace(optionTexts, location) {
     const parts = String(location || "").split(",").map((p) => normalize(p).trim());
     const city = parts[0];
@@ -240,7 +249,8 @@
     const norm = optionTexts.map(normalize);
     // Vale su ciudad en Colombia (Lever abrevia "COL") o la opción que es solo el país.
     const inColombia = /(^|[^a-z])colombia([^a-z]|$)|,\s*col$/;
-    const isCity = new RegExp(`^${city.replace(/[^a-z ]/g, "")}([^a-z]|$)`);
+    const names = cityNames(location).map((n) => n.replace(/[^a-z ]/g, ""));
+    const isCity = new RegExp(`^(${names.join("|")})([^a-z]|$)`);
     const inCity = norm.findIndex((o) => isCity.test(o) && inColombia.test(o));
     if (inCity >= 0) return inCity;
     return norm.findIndex((o) => new RegExp(`^${country || "colombia"}(\\s*\\+\\s*\\d+)?$`).test(o));
@@ -472,7 +482,7 @@
     return { ok: true, id, reason: "ok" };
   }
 
-  const api = { confirmationSignals, isConfirmation, acceptConfirmation, isDataConsent, fixedExtras, answerFor, matchExact, pickPlace, matchVacante, urlKey, withDefaults, sourceLabel, DEFAULT_ANSWERS, normalize, tokens, detectIntent, parseAnswers, matchQuestion, pickOption, yesNoFromAnswer, parseLimit, stripLimit, PENDING_RE };
+  const api = { confirmationSignals, isConfirmation, acceptConfirmation, isDataConsent, fixedExtras, answerFor, matchExact, pickPlace, cityNames, matchVacante, urlKey, withDefaults, sourceLabel, DEFAULT_ANSWERS, normalize, tokens, detectIntent, parseAnswers, matchQuestion, pickOption, yesNoFromAnswer, parseLimit, stripLimit, PENDING_RE };
 
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.JobAutoApplyMatcher = api;

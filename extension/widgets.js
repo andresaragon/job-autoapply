@@ -82,7 +82,7 @@
 
     let option = pick(await waitFor(() => optionsOf(input), 800));
     // Buscadores: las opciones solo aparecen al escribir.
-    const terms = place ? String(profile.location || "").split(",").map(clean).filter(Boolean) : [];
+    const terms = place ? [...String(profile.location || "").split(",").map(clean).filter(Boolean), ...M.cityNames(profile.location).slice(1)] : [];
     for (const term of terms) {
       if (option) break;
       typeInto(input, term);
@@ -136,13 +136,18 @@
     const city = clean(String(profile.location || "").split(",")[0]);
     if (!results || !city || input.value) return;
     input.focus();
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: city.slice(-1), bubbles: true }));
-    typeInto(input, city);
-    input.dispatchEvent(new KeyboardEvent("keyup", { key: city.slice(-1), bubbles: true }));
-    const option = await waitFor(() => {
-      const list = Array.from(results.querySelectorAll(".dropdown-location"));
-      return list[M.pickPlace(list.map((o) => clean(o.textContent)), profile.location)];
-    }, 4000);
+    let option = null;
+    // Primero «Cali»; si la lista no trae su ciudad, el nombre oficial («Santiago de Cali»).
+    for (const term of [city, ...M.cityNames(profile.location).slice(1)]) {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: term.slice(-1), bubbles: true }));
+      typeInto(input, term);
+      input.dispatchEvent(new KeyboardEvent("keyup", { key: term.slice(-1), bubbles: true }));
+      option = await waitFor(() => {
+        const list = Array.from(results.querySelectorAll(".dropdown-location"));
+        return list[M.pickPlace(list.map((o) => clean(o.textContent)), profile.location)];
+      }, 4000);
+      if (option) break;
+    }
     if (option) {
       click(option);
       input.blur();
