@@ -96,7 +96,7 @@ export function buildAtsAutoFillPayload(
       break;
   }
 
-  // Generar script ejecutable en consola o bookmarklet con eventos de cambio y resaltado visual
+  // Script que se ejecuta como bookmarklet, con eventos de cambio y resaltado visual
   const script = `(() => {
   const fields = ${JSON.stringify(fields)};
   let filled = 0;
@@ -107,7 +107,11 @@ export function buildAtsAutoFillPayload(
       const el = document.querySelector(selector);
       if (el) {
         el.focus();
-        el.value = value;
+        // El setter del prototipo evita el rastreador de React, que ignora una asignación directa.
+        const proto = Object.getPrototypeOf(el);
+        const setter = proto && Object.getOwnPropertyDescriptor(proto, "value")?.set;
+        if (setter) setter.call(el, value);
+        else el.value = value;
         el.dispatchEvent(new Event('input', { bubbles: true }));
         el.dispatchEvent(new Event('change', { bubbles: true }));
         el.style.border = "2px solid #10b981";

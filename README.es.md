@@ -31,7 +31,7 @@ y puente de webhooks para automatizaciones con n8n y Telegram.
   - Pestañas de palabras clave coincidentes vs. ausentes (con botón de copia en 1 clic) y sugerencias de optimización inmediata para superar los filtros de contratación.
 - **Asistente Auto-Fill ATS (`lib/worker/ats/filler.ts` & `/api/worker/autofill`):**
   - Mapeo determinista de campos para Greenhouse, Lever, Ashby y formularios genéricos.
-  - Generador de inyector JavaScript (one-click copy) que dispara eventos reactivos del DOM (`input`/`change`) y resalta campos completados en verde.
+  - Marcador arrastrable (bookmarklet, sin abrir la consola) que rellena con el setter nativo, dispara eventos del DOM (`input`/`change`) y resalta los campos completados en verde.
   - Script runner con Playwright (`worker/autoapply-playwright.mjs`) para ejecución automatizada headless/headed desde terminal o VPS.
 - **Extensión de Chrome Manifest V3 (`extension/`):**
   - Extensión de navegador lista para cargar en Chrome o Edge (`chrome://extensions`).

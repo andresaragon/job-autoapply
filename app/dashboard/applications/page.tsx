@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
 import type { ApplicationStatus, ApplicationWithJob, AtsAutoFillPayload } from "@/lib/types";
 import CvPdfModal from "@/components/CvPdfModal";
 import AtsMatchCard from "@/components/AtsMatchCard";
+import AutofillBookmarklet from "@/components/AutofillBookmarklet";
 import { getQuickAtsScore } from "@/lib/ats/matcher";
 
 const STATUS_CONFIG: Record<
@@ -71,8 +72,9 @@ export default function ApplicationsPage() {
   const [autofillApp, setAutofillApp] = useState<ApplicationWithJob | null>(null);
   const [autofillData, setAutofillData] = useState<AtsAutoFillPayload | null>(null);
   const [loadingAutofill, setLoadingAutofill] = useState(false);
-  const [copiedScript, setCopiedScript] = useState(false);
   const [copiedPlaywright, setCopiedPlaywright] = useState(false);
+  // Número de la última petición de auto-fill: las respuestas anteriores se descartan.
+  const autofillRequest = useRef(0);
 
   const fetchApplications = useCallback(async () => {
     setLoading(true);
@@ -151,28 +153,23 @@ export default function ApplicationsPage() {
     setAutofillApp(app);
     setLoadingAutofill(true);
     setAutofillData(null);
-    setCopiedScript(false);
     setCopiedPlaywright(false);
+    const request = ++autofillRequest.current;
 
     try {
       const res = await fetch(`/api/worker/autofill?application_id=${app.id}`);
       const data = await res.json();
+      if (request !== autofillRequest.current) return;
       if (!res.ok) {
         throw new Error(data.error || "No se pudo preparar el auto-fill");
       }
       setAutofillData(data.payload);
     } catch (err) {
+      if (request !== autofillRequest.current) return;
       alert(err instanceof Error ? err.message : "Error al obtener datos de auto-llenado");
     } finally {
-      setLoadingAutofill(false);
+      if (request === autofillRequest.current) setLoadingAutofill(false);
     }
-  }
-
-  function handleCopyScript() {
-    if (!autofillData?.script) return;
-    navigator.clipboard.writeText(autofillData.script);
-    setCopiedScript(true);
-    setTimeout(() => setCopiedScript(false), 2000);
   }
 
   function handleCopyPlaywrightCmd() {
@@ -396,29 +393,52 @@ export default function ApplicationsPage() {
                 <div className="h-40 animate-pulse rounded-xl bg-slate-950/50" />
               ) : autofillData ? (
                 <>
-                  <div className="rounded-xl border border-indigo-900/80 bg-indigo-950/30 p-4 text-xs space-y-2">
-                    <p className="font-semibold text-indigo-300">
-                      ⚡ Modo Semi-Automático (Recomendado y Seguro):
-                    </p>
-                    <ol className="list-decimal pl-4 space-y-1 text-slate-300">
+                  {/* Opción prioritaria: la extensión */}
+                  <div className="flex flex-col gap-3 rounded-xl border border-emerald-800 bg-emerald-950/30 p-4 text-xs sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="font-semibold text-emerald-300">🧩 Extensión para Chrome y Edge</p>
+                      <p className="mt-1 text-slate-300">
+                        Se instala una vez y no necesita marcadores. Usa la carta de tu perfil o del tracker,{" "}
+                        <strong>no la generada para esta postulación</strong>.
+                      </p>
+                    </div>
+                    <a
+                      href="https://github.com/andresaragon/job-autoapply/blob/main/extension/README.md"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="shrink-0 rounded-lg bg-emerald-600 px-4 py-2 text-center font-semibold text-white hover:bg-emerald-500"
+                    >
+                      Cómo instalarla ↗
+                    </a>
+                  </div>
+
+                  <div className="space-y-3 rounded-xl border border-indigo-900/80 bg-indigo-950/30 p-4 text-xs">
+                    <p className="font-semibold text-indigo-300">⚡ Sin extensión: marcador de un clic</p>
+                    <ol className="list-decimal space-y-1 pl-4 text-slate-300">
                       <li>
-                        Abre la página oficial de la oferta haciendo clic en{" "}
+                        Muestra la barra de marcadores (<kbd className="rounded bg-slate-800 px-1.5 py-0.5 text-[11px]">Ctrl+Shift+B</kbd>; en Mac,{" "}
+                        <kbd className="rounded bg-slate-800 px-1.5 py-0.5 text-[11px]">⌘+Shift+B</kbd>) y arrastra este botón hasta ella.
+                      </li>
+                      <li>
+                        Abre el{" "}
                         <a
                           href={autofillData.targetUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-indigo-400 underline font-semibold"
+                          className="font-semibold text-indigo-400 underline"
                         >
-                          Abrir Formulario de Oferta ↗
+                          formulario de la oferta ↗
                         </a>
                       </li>
                       <li>
-                        Copia el inyector con el botón de abajo, presiona <kbd className="bg-slate-800 px-1.5 py-0.5 rounded text-[11px]">F12</kbd> (Consola) en la página de la oferta y pégalo (<kbd className="bg-slate-800 px-1.5 py-0.5 rounded text-[11px]">Ctrl+V</kbd> + Enter).
-                      </li>
-                      <li>
-                        ¡Todos los campos se completarán al instante con bordes verdes! Revisa y pulsa Enviar.
+                        Haz clic en el marcador. Los campos que se rellenen quedan con borde verde: revísalos y envía tú.
                       </li>
                     </ol>
+                    <AutofillBookmarklet script={autofillData.script} company={autofillApp.job_posting?.empresa} />
+                    <p className="text-[11px] text-amber-300">
+                      El marcador guarda tus datos de contacto, tus enlaces y la carta de esta postulación. Si tu navegador sincroniza
+                      marcadores, se copian a tu cuenta y a tus otros dispositivos. Bórralo después de usarlo y no lo crees en un equipo compartido.
+                    </p>
                   </div>
 
                   {/* Campos que se van a rellenar */}
@@ -439,24 +459,6 @@ export default function ApplicationsPage() {
 
                   {/* Botones de acción */}
                   <div className="flex flex-col gap-2.5 pt-2">
-                    <div className="flex gap-2">
-                      <button
-                        onClick={handleCopyScript}
-                        className="flex-1 rounded-lg bg-indigo-600 py-2.5 text-xs font-semibold text-white shadow-md shadow-indigo-500/20 hover:bg-indigo-500 transition"
-                      >
-                        {copiedScript ? "✓ ¡Inyector Copiado al Portapapeles!" : "📋 Copiar Inyector JavaScript"}
-                      </button>
-                      <a
-                        href={autofillData.targetUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 hover:text-white transition flex items-center gap-1.5"
-                      >
-                        <span>Abrir Oferta</span>
-                        <span>↗</span>
-                      </a>
-                    </div>
-
                     <div className="border-t border-slate-800/80 pt-3 flex items-center justify-between">
                       <button
                         onClick={handleCopyPlaywrightCmd}
