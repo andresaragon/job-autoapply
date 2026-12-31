@@ -6,7 +6,7 @@
  * está expuesto en la API REST, así que la extensión nunca toca la base directamente:
  * habla con esta función, que se autentica con un token propio (AUTOFILL_TOKEN).
  *
- *   GET  /empleo-autofill            → vacantes pendientes: 'propuesta' o 'postular_solicitada' (con carta y respuestas)
+ *   GET  /empleo-autofill            → vacantes pendientes: 'propuesta' o 'postular_solicitada' (con carta y respuestas) y el banco de respuestas
  *   POST /empleo-autofill {id}       → marca la vacante como 'postulada' (hoy, seguimiento +7 días)
  *   POST /empleo-autofill {id, accion: "devolver"}
  *                                    → 'postular_solicitada' vuelve a 'propuesta' (el navegador remoto terminó sin confirmación)
@@ -57,7 +57,14 @@ Deno.serve(async (req) => {
         where estado in ('propuesta', 'postular_solicitada')
         order by (estado = 'postular_solicitada') desc, creado_en desc
         limit 30`;
-      return json({ vacantes: rows });
+      // Banco de respuestas: filas enteras; la extensión interpreta las columnas. Si falla, se sigue sin él.
+      let banco: unknown[] = [];
+      try {
+        banco = (await sql`select to_jsonb(b) as fila from empleo.banco_respuestas b order by to_jsonb(b)::text limit 500`).map((r) => r.fila);
+      } catch (err) {
+        console.error("empleo-autofill banco_respuestas", err);
+      }
+      return json({ vacantes: rows, banco });
     }
 
     if (req.method === "POST") {

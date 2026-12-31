@@ -9,7 +9,7 @@
   if (window.JobAutoApplyWidgets) return;
 
   // Preguntas que nombran un país o ciudad pero no preguntan dónde vive.
-  const NOT_HOME_RE = /relocat|office|prefer|travel|sponsor|reubic|oficina/i;
+  const NOT_HOME_RE = /relocat|office|prefer|travel|sponsor|reubic|oficina|birth|citizenship|nationality|graduat|employer|universit|education|\bcode\b|nacimiento|nacionalidad/i;
   const PLACE_RE = /\b(country|location|city|pa[ií]s|ciudad)\b/i;
   const CV_RE = /resume|(^|[^a-z])cv([^a-z]|$)|curr[ií]cul|hoja de vida/i;
 
@@ -75,14 +75,14 @@
 
     const pick = (options) => {
       const texts = options.map((o) => clean(o.textContent));
-      let idx = match && !match.item.pending ? M.pickOption(texts, match.item.answer) : -1;
-      if (idx < 0 && place) idx = M.pickPlace(texts, profile.location);
+      let idx = match ? M.pickOption(texts, M.optionValue(match.item, question), match.item) : -1;
+      if (idx < 0 && place && !match?.item.doubt) idx = M.pickPlace(texts, profile.location);
       return idx < 0 ? null : options[idx];
     };
 
     let option = pick(await waitFor(() => optionsOf(input), 800));
     // Buscadores: las opciones solo aparecen al escribir.
-    const terms = place ? String(profile.location || "").split(",").map(clean).filter(Boolean) : [];
+    const terms = place ? [...String(profile.location || "").split(",").map(clean).filter(Boolean), ...M.cityNames(profile.location).slice(1)] : [];
     for (const term of terms) {
       if (option) break;
       typeInto(input, term);
@@ -110,7 +110,14 @@
       const place = PLACE_RE.test(question) && !NOT_HOME_RE.test(question);
       const required = input.required || input.getAttribute("aria-required") === "true";
 
-      if (!place && (!match || match.item.pending)) {
+      if (M.isManual(question) || match?.item.skip) {
+        if (M.isManual(question) || required) {
+          markForReview(controlOf(input));
+          result.review.push(question);
+        }
+        continue;
+      }
+      if (!place && (!match || match.item.pending || match.item.doubt)) {
         if (match) result.pending.push(question);
         else if (required) result.unmatched.push(question);
         if (match || required) markForReview(controlOf(input));
@@ -136,13 +143,18 @@
     const city = clean(String(profile.location || "").split(",")[0]);
     if (!results || !city || input.value) return;
     input.focus();
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: city.slice(-1), bubbles: true }));
-    typeInto(input, city);
-    input.dispatchEvent(new KeyboardEvent("keyup", { key: city.slice(-1), bubbles: true }));
-    const option = await waitFor(() => {
-      const list = Array.from(results.querySelectorAll(".dropdown-location"));
-      return list[M.pickPlace(list.map((o) => clean(o.textContent)), profile.location)];
-    }, 4000);
+    let option = null;
+    // Primero «Cali»; si la lista no trae su ciudad, el nombre oficial («Santiago de Cali»).
+    for (const term of [city, ...M.cityNames(profile.location).slice(1)]) {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: term.slice(-1), bubbles: true }));
+      typeInto(input, term);
+      input.dispatchEvent(new KeyboardEvent("keyup", { key: term.slice(-1), bubbles: true }));
+      option = await waitFor(() => {
+        const list = Array.from(results.querySelectorAll(".dropdown-location"));
+        return list[M.pickPlace(list.map((o) => clean(o.textContent)), profile.location)];
+      }, 4000);
+      if (option) break;
+    }
     if (option) {
       click(option);
       input.blur();
@@ -185,13 +197,20 @@
       const question = clean(label.textContent);
       const match = M.matchQuestion(question, items);
       const required = /required/i.test(label.className) || /\*\s*$/.test(label.textContent.trim());
-      if (!match || match.item.pending) {
+      if (M.isManual(question) || match?.item.skip) {
+        if (M.isManual(question) || required) {
+          markForReview(box);
+          result.review.push(question);
+        }
+        continue;
+      }
+      if (!match || match.item.pending || match.item.doubt) {
         if (match) result.pending.push(question);
         else if (required) result.unmatched.push(question);
         if (match || required) markForReview(box);
         continue;
       }
-      const idx = M.pickOption(texts, match.item.answer);
+      const idx = M.pickOption(texts, M.optionValue(match.item, question), match.item);
       if (idx < 0) {
         markForReview(box);
         result.review.push(question);

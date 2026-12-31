@@ -99,7 +99,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     vacanteInfo.textContent = "Cargando propuestas...";
     try {
       const data = await trackerFetch("GET");
-      vacantes = data.vacantes || [];
+      vacantes = (data.vacantes || []).map((v) => ({ ...v, banco: data.banco || [] }));
       vacanteSelect.length = 1;
       for (const v of vacantes) {
         const opt = document.createElement("option");
