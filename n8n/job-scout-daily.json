@@ -9,13 +9,13 @@
           "interval": [
             {
               "field": "cronExpression",
-              "expression": "0 19 * * *"
+              "expression": "30 17 * * 1-5"
             }
           ]
         }
       },
       "id": "scout-01-schedule-trigger",
-      "name": "Cron Diario 19:00 COT",
+      "name": "Cron lun-vie 17:30",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
       "position": [
@@ -99,7 +99,7 @@
         0
       ],
       "parameters": {
-        "jsCode": "const parts = $input.first().json.candidates?.[0]?.content?.parts ?? [];\nconst raw = parts.filter((p) => !p.thought).map((p) => p.text ?? '').join('');\nlet items = [];\ntry {\n  items = JSON.parse(raw);\n  if (!Array.isArray(items)) items = items.jobs || items.vacantes || items.offers || [];\n} catch (e) {\n  items = [];\n}\nconst ATS = { 'greenhouse.io': 'greenhouse', 'lever.co': 'lever', 'ashbyhq.com': 'ashby' };\nconst vistas = new Set();\nconst validas = [];\nfor (const job of items) {\n  if (!job || typeof job.url !== 'string' || job.remoto !== true) continue;\n  // Sin `new URL`: el task runner de n8n 2.x no lo expone. Host sin usuario ni puerto.\n  const m = /^https:\\/\\/([a-z0-9-]+(?:\\.[a-z0-9-]+)+)(\\/[^\\s?#\\\\]*)?(?:[?#]\\S*)?$/i.exec(job.url.trim());\n  if (!m) continue;\n  const host = m[1].toLowerCase();\n  const dominio = Object.keys(ATS).find((d) => host === d || host.endsWith('.' + d));\n  if (!dominio) continue;\n  const url = `https://${host}${m[2] || ''}`.replace(/\\/+$/, '');\n  if (vistas.has(url)) continue;\n  vistas.add(url);\n  const ubicacion = String(job.ubicacion || 'Remoto').trim();\n  const descripcion = String(job.descripcion || '').trim().slice(0, 600);\n  validas.push({ json: {\n    fuente: 'gemini-scout',\n    titulo: String(job.titulo || 'Untitled').trim(),\n    empresa: String(job.empresa || 'Unknown').trim(),\n    url,\n    tipo_ats: ATS[dominio],\n    remoto: true,\n    ubicacion,\n    descripcion: descripcion || null,\n    notas: `Gemini scout (sin verificar elegibilidad) · ${ubicacion}${descripcion ? ' · ' + descripcion : ''}`,\n    fecha_publicacion: new Date().toISOString(),\n  } });\n}\nreturn validas;"
+        "jsCode": "// Lo que viene de Gemini es dato: se filtra y nunca se interpreta.\nconst textoDe = (r) => (r?.candidates?.[0]?.content?.parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? '').join('');\n// Un 200 sin contenido también es un fallo de Gemini: se lanza para que llegue el aviso.\nif (!textoDe($('Gemini · Búsqueda con Google Search Grounding').first().json).trim()) throw new Error('Gemini no devolvió texto en la búsqueda');\nconst extraccion = $input.first().json;\nlet items;\ntry {\n  items = JSON.parse(textoDe(extraccion));\n} catch (e) {\n  throw new Error(`Gemini no devolvió JSON válido (finishReason: ${extraccion.candidates?.[0]?.finishReason ?? 'sin dato'})`);\n}\nif (!Array.isArray(items)) items = items?.jobs || items?.vacantes || items?.offers || [];\nconst UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';\n// Solo páginas de una oferta concreta: de su ruta sale el job id.\nconst ATS = {\n  'greenhouse.io': ['greenhouse', /^(\\/[\\w.%-]+\\/jobs\\/(\\d{6,}))$/],\n  'lever.co': ['lever', new RegExp(`^(/[\\\\w.%-]+/(${UUID}))(?:/apply)?$`, 'i')],\n  'ashbyhq.com': ['ashby', new RegExp(`^(/[\\\\w.%-]+/(${UUID}))(?:/application)?$`, 'i')],\n};\n// Sin controles ni emojis partidos (un solo carácter así haría fallar el INSERT de todo el lote) y con tope.\nconst texto = (s, max) => Array.from(String(s ?? '').replace(/[\\u0000-\\u001f\\u007f\\s]+/g, ' ').trim())\n  .filter((c) => !/^[\\ud800-\\udfff]$/.test(c)).slice(0, max).join('');\n// El texto libre va a `notas`, que la rutina y el digest leen: sin enlaces y sin «:», que es lo que\n// forma sus marcas (Formulario:, Encaje:, Gap:), ni la frase con la que la rutina marca lo ya evaluado.\nconst libre = (s, max) => {\n  let t = texto(s, 5000).replace(/https?:\\/\\/\\S+/gi, '').replace(/:/g, ' -');\n  while (/evaluada\\s+por\\s+claude/i.test(t)) t = t.replace(/evaluada\\s+por\\s+claude/gi, '');\n  return texto(t, max);\n};\nconst vistas = new Set();\nconst validas = [];\nfor (const job of items) {\n  if (!job || typeof job.url !== 'string' || job.remoto !== true) continue;\n  // Sin `new URL`: el task runner de n8n 2.x no lo expone. Host sin usuario ni puerto.\n  const m = /^https:\\/\\/([a-z0-9-]+(?:\\.[a-z0-9-]+)+)(\\/[^\\s?#\\\\]*)?(?:[?#]\\S*)?$/i.exec(job.url.trim());\n  if (!m) continue;\n  const host = m[1].toLowerCase();\n  const dominio = Object.keys(ATS).find((d) => host === d || host.endsWith('.' + d));\n  if (!dominio) continue;\n  const [tipo, forma] = ATS[dominio];\n  const ruta = forma.exec((m[2] || '').replace(/\\/+$/, ''));\n  if (!ruta) continue;\n  // boards.greenhouse.io responde 301 a job-boards y aquí no se siguen redirecciones.\n  const url = `https://${host.replace(/^boards(?=(\\.eu)?\\.greenhouse\\.io$)/, 'job-boards')}${ruta[1]}`;\n  const titulo = texto(job.titulo, 200);\n  const empresa = texto(job.empresa, 200);\n  if (!titulo || !empresa || vistas.has(url)) continue;\n  vistas.add(url);\n  const ubicacion = libre(job.ubicacion, 200) || 'Remoto';\n  const descripcion = libre(job.descripcion, 600);\n  validas.push({ json: {\n    fuente: 'gemini-scout',\n    titulo,\n    empresa,\n    url,\n    fuente_job_id: ruta[2].toLowerCase(),\n    tipo_ats: tipo,\n    remoto: true,\n    ubicacion,\n    descripcion: descripcion || null,\n    notas: `Gemini scout (sin verificar elegibilidad) · ${ubicacion}${descripcion ? ' · ' + descripcion : ''}`,\n    fecha_publicacion: new Date().toISOString(),\n  } });\n}\nreturn validas;"
       }
     },
     {
@@ -164,19 +164,32 @@
       }
     },
     {
-      "id": "postgresinsertarenempleovacantes",
-      "name": "Postgres · Insertar en empleo.vacantes",
-      "type": "n8n-nodes-base.postgres",
-      "typeVersion": 2.6,
+      "id": "codereunirvacantes",
+      "name": "Code · Reunir vacantes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [
         1320,
         0
       ],
       "parameters": {
+        "jsCode": "// Todas las que pasaron el 200 van en un solo INSERT: el tope de 10 y los duplicados se resuelven en la base.\nconst vacantes = $input.all().map((_, i) => {\n  const { empresa, titulo, url, fuente_job_id, notas } = $('Code · Normalización y Whitelist ATS').itemMatching(i).json;\n  return { empresa, titulo, url, fuente_job_id, notas };\n});\nreturn [{ json: { vacantes: JSON.stringify(vacantes) } }];"
+      }
+    },
+    {
+      "id": "postgresinsertarenempleovacantes",
+      "name": "Postgres · Insertar en empleo.vacantes",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
         "operation": "executeQuery",
-        "query": "insert into empleo.vacantes (fuente, empresa, titulo, url, estado, elegibilidad, notas) select $1::text, $2::text, $3::text, $4::text, 'nueva', 'sin_confirmar', $5::text where not exists (select 1 from empleo.vacantes where rtrim(split_part(url, '?', 1), '/') = $4::text) returning id",
+        "query": "with c as (select t.ord, t.x->>'empresa' as empresa, t.x->>'titulo' as titulo, t.x->>'url' as url, t.x->>'fuente_job_id' as job_id, t.x->>'notas' as notas, btrim(regexp_replace(translate(lower(t.x->>'empresa'), 'áéíóúüñ', 'aeiouun'), '[^[:alnum:]+#]+', ' ', 'g')) as ne, btrim(regexp_replace(translate(lower(t.x->>'titulo'), 'áéíóúüñ', 'aeiouun'), '[^[:alnum:]+#]+', ' ', 'g')) as nt from jsonb_array_elements($1::jsonb) with ordinality as t(x, ord)), v as (select rtrim(split_part(url, '?', 1), '/') as url, lower(coalesce(url, '')) as url_completa, lower(coalesce(fuente_job_id, '')) as job_id, btrim(regexp_replace(translate(lower(empresa), 'áéíóúüñ', 'aeiouun'), '[^[:alnum:]+#]+', ' ', 'g')) as ne, btrim(regexp_replace(translate(lower(titulo), 'áéíóúüñ', 'aeiouun'), '[^[:alnum:]+#]+', ' ', 'g')) as nt from empleo.vacantes), nuevas as (select c.* from c where not exists (select 1 from v where v.url = c.url or v.job_id = c.job_id or v.url_completa ~ ('(^|[^0-9a-f])' || c.job_id || '([^0-9a-f]|$)') or (v.ne = c.ne and v.nt = c.nt)) and not exists (select 1 from c p where p.ord < c.ord and (p.url = c.url or p.job_id = c.job_id or (p.ne = c.ne and p.nt = c.nt))) order by c.ord limit 10) insert into empleo.vacantes (fuente, empresa, titulo, url, fuente_job_id, estado, elegibilidad, notas) select 'gemini-scout', empresa, titulo, url, job_id, 'nueva', 'sin_confirmar', notas from nuevas order by ord returning id",
         "options": {
-          "queryReplacement": "={{ [$('Code · Normalización y Whitelist ATS').item.json.fuente, $('Code · Normalización y Whitelist ATS').item.json.empresa, $('Code · Normalización y Whitelist ATS').item.json.titulo, $('Code · Normalización y Whitelist ATS').item.json.url, $('Code · Normalización y Whitelist ATS').item.json.notas] }}"
+          "queryReplacement": "={{ [$json.vacantes] }}"
         }
       },
       "credentials": {
@@ -185,20 +198,63 @@
           "name": "Supabase (session pooler)"
         }
       }
+    },
+    {
+      "id": "errorcualquierfallo",
+      "name": "Error · Cualquier fallo",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "codeavisodefallo",
+      "name": "Code · Aviso de fallo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const CHAT = '__TELEGRAM_CHAT_ID__';\nconst esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst d = $input.first().json;\nconst paso = d.execution?.lastNodeExecuted ?? 'sin dato';\nconst mensaje = String(d.execution?.error?.message ?? d.trigger?.error?.message ?? 'sin mensaje').slice(0, 300);\nreturn [{ json: { chat_id: CHAT, texto: `⚠️ <b>Scout de vacantes falló</b>\\nPaso: ${esc(paso)}\\n${esc(mensaje)}` } }];"
+      }
+    },
+    {
+      "id": "telegramavisodefallo",
+      "name": "Telegram · Aviso de fallo",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.texto }}",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "__CRED_TELEGRAM__",
+          "name": "Telegram Bot (empleo)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
     }
   ],
   "connections": {
-    "Cron Diario 19:00 COT": {
-      "main": [
-        [
-          {
-            "node": "Gemini · Búsqueda con Google Search Grounding",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Gemini · Búsqueda con Google Search Grounding": {
       "main": [
         [
@@ -247,7 +303,51 @@
       "main": [
         [
           {
+            "node": "Code · Reunir vacantes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cron lun-vie 17:30": {
+      "main": [
+        [
+          {
+            "node": "Gemini · Búsqueda con Google Search Grounding",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code · Reunir vacantes": {
+      "main": [
+        [
+          {
             "node": "Postgres · Insertar en empleo.vacantes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error · Cualquier fallo": {
+      "main": [
+        [
+          {
+            "node": "Code · Aviso de fallo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code · Aviso de fallo": {
+      "main": [
+        [
+          {
+            "node": "Telegram · Aviso de fallo",
             "type": "main",
             "index": 0
           }
@@ -258,7 +358,7 @@
   "settings": {
     "executionOrder": "v1",
     "timezone": "America/Bogota",
-    "errorWorkflow": "AvisoErroresN8n1",
+    "errorWorkflow": "JobScoutGemini01",
     "saveManualExecutions": true,
     "callerPolicy": "workflowsFromSameOwner"
   }
