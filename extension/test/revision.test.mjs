@@ -153,3 +153,19 @@ test("r2-6: declaraciones e IA a mano; filas retiradas o con alcance", () => {
   assert.equal(resolve(q, vac("", [{ pregunta: q, respuesta: "3900 USD", activa: false }, { pregunta: q, respuesta: "4000 USD" }])), "4000 USD");
   assert.equal(resolve(q, vac("", [{ pregunta: q, respuesta: "9999 USD", alcance: "Globex" }])), null);
 });
+
+// ---- Formas reales de las filas del banco (valores ficticios) ----
+test("banco: «Sí (Yes)», preaviso como fecha de inicio y GPA con su escala", () => {
+  const banco = [
+    { pregunta: "Do you have work authorization to work in Colombia?", respuesta: "Sí (Yes)" },
+    { pregunta: "Availability / notice period to start", respuesta: "2 semanas (2 weeks)" },
+    { pregunta: "Undergraduate GPA (scale 1 to 5)", respuesta: "4.1" },
+  ];
+  const v = vac("", banco);
+  assert.equal(resolve("Do you have an eligible work authorization to work in Colombia?", v), "Yes");
+  assert.equal(resolve("Are you legally authorized to work in Colombia?"), "Yes");
+  for (const q of ["What is your notice period?", "When can you start?", "Availability start date"]) assert.equal(resolve(q, v), "2 weeks", q);
+  assert.equal(resolve("Start date of your last job", v), null);
+  assert.equal(resolve("What is your undergraduate GPA?", v), "4.1");
+  assert.equal(resolve("What is your GPA (out of 4.0)?", v), null);
+});

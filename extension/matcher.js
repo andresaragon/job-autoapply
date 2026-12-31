@@ -140,6 +140,8 @@
     let value = (cut < 0 ? lines : lines.slice(0, cut)).join("\n").trim();
     // Solo se corta una nota que sigue a un valor corto de una línea: un texto largo no se recorta.
     if (cut >= 0 && (value.length > 80 || value.includes("\n"))) return doubt;
+    // El banco guarda algunas respuestas en los dos idiomas: los formularios van en inglés.
+    value = value.replace(/^s[ií] \((yes)\)\.?$/i, "Yes").replace(/^(\d+) semanas? \((\1 weeks?)\)\.?$/i, "$2");
     const short = value.length <= 80 && !value.includes("\n");
     // Una respuesta corta no lleva aclaraciones entre paréntesis (un prefijo telefónico no es una aclaración).
     if (short && /\s\((?![\d\s+-]+\))[^()]*\)/.test(value)) {
@@ -323,7 +325,8 @@
 
     for (const item of items) {
       // La respuesta del tracker o del banco también tiene que ser de lo mismo que se pregunta.
-      if (studies && item.intent === labelIntent && otherStudies(item.question, labelIntent)) continue;
+      // La escala que anota el banco no lo convierte en otro estudio; la del formulario sí se comprueba arriba.
+      if (studies && item.intent === labelIntent && otherStudies(item.question.replace(/\(scale[^)]*\)/i, ""), labelIntent)) continue;
       if (labelIntent === "salary" && /\b(current|last|previous|actual|anterior)\b/.test(normalize(item.question))) continue;
       if (!studies && isForeign(item.question)) continue;
       let score = 0;
@@ -450,7 +453,7 @@
   const DEFAULT_ANSWERS = [
     ["Where are you based?", "Cali, Colombia (UTC-5)."],
     ["Are you legally authorized to work in the United States?", "No. I'm based in Colombia and would work remotely from Colombia."],
-    ["Are you legally authorized to work in Colombia?", "Yes. I am legally authorized to work in Colombia."],
+    ["Are you legally authorized to work in Colombia?", "Yes"],
     // Driver license and relocation are intentionally omitted: confirm them per application.
     ["Will you require visa sponsorship?", "No. I'm applying to work remotely from Colombia, so I wouldn't need a US work visa for this role."],
     [
@@ -529,11 +532,18 @@
     return { company, general };
   }
 
+  // Un preaviso que es solo un plazo ("3 weeks") también dice cuándo puede empezar.
+  function withStartDate(items) {
+    return items.concat(items
+      .filter((i) => i.intent === "notice" && !i.doubt && !i.pending && /^\d+ (weeks?|semanas?)$/i.test(i.value))
+      .map((i) => ({ ...i, question: "Availability start date", intent: "start_date" })));
+  }
+
   /** Respuestas para una vacante: banco de la empresa > tracker > banco general > código. */
   function answerItems(vacante, profile) {
     const bank = bankItems(vacante?.banco, vacante?.empresa);
     const code = extraItems([["How did you hear about us?", sourceLabel(vacante?.fuente)], ...fixedExtras(profile)]).concat(DEFAULT_ANSWERS);
-    return mergeTiers([bank.company, parseAnswers(vacante?.respuestas_sugeridas || ""), bank.general, code]);
+    return mergeTiers([bank.company, parseAnswers(vacante?.respuestas_sugeridas || ""), bank.general, code].map(withStartDate));
   }
 
   // Respuestas del código que no cambian de una vacante a otra. Salario y fecha de inicio salen del banco.
