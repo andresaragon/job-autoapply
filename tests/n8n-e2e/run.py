@@ -71,7 +71,8 @@ def preparar(tmp):
     for f in ("empleo-digest-telegram.json", "job-scout-daily.json"):
         r = subprocess.run([sys.executable, str(RAIZ / "n8n/preparar_importacion.py"), str(RAIZ / "n8n" / f)], env=env, capture_output=True, text=True, check=True)
         w = json.loads(r.stdout)
-        w["settings"].pop("errorWorkflow", None)
+        if w["settings"].get("errorWorkflow") != w["id"]:  # el de correo no existe aquí; el propio sí se prueba
+            w["settings"].pop("errorWorkflow", None)
         for n in w["nodes"]:  # único cambio de prueba: cron cada 20 s y destinos hacia los dobles
             if n["type"].endswith("scheduleTrigger"):
                 n["parameters"]["rule"]["interval"][0]["expression"] = "*/20 * * * * *"
@@ -103,6 +104,12 @@ def main(tmp):
     sql((RAIZ / "supabase/migrations/20261215_postular_solicitada.sql").read_text())
     largo = "línea de respuesta, con <etiquetas> & comas\n" * 250
     sql(f"update empleo.vacantes set respuestas_sugeridas = $t${largo}$t$, carta = 'Hola' where empresa = 'p-alta'")
+    sql("""insert into empleo.vacantes (fuente, empresa, titulo, url, fuente_job_id, estado) values
+      ('rutina', 'Otra', 'Otro', 'https://otra.example/x', '00000000-0000-4000-8000-000000000005', 'descartada_por_mi'),
+      ('rutina', 'Otra 2', 'Otro 2', 'https://otra.example/careers?id=00000000-0000-4000-8000-000000000006', null, 'descartada_por_mi'),
+      ('rutina', 'Acme Inc', 'Data Engineer', 'https://otra.example/y', null, 'descartada_por_mi'),
+      ('rutina', 'Compañía Ágil', 'Ingeniería de Datos', 'https://otra.example/w', null, 'descartada_por_mi'),
+      ('rutina', 'Otra 3', 'Otro 3', 'https://otra.example/z?id=f00000000-0000-4000-8000-000000000020', null, 'descartada_por_mi')""")
     ident = {e: i for i, e in (l.split("|") for l in sql("select id, empresa from empleo.vacantes").splitlines())}
 
     sh("docker", "run", "-d", "--name", f"{P}-mock", "--network", P, "--network-alias", "mock", "-p", "127.0.0.1::8080",
@@ -133,15 +140,39 @@ def main(tmp):
     comprobar(sql("select count(*) from empleo.vacantes where estado = 'vencida'") == "2", "el cron venció las 2 viejas")
 
     # --- scout (cron)
-    esperar("scout", lambda: sql("select count(*) from empleo.vacantes where fuente = 'gemini-scout'") != "0")
+    def del_scout(expr="count(*)"):
+        return sql(f"select {expr} from empleo.vacantes where fuente = 'gemini-scout'")
+
+    def avisos():
+        return [m for m in enviados() if "Scout de vacantes falló" in m["text"]]
+
+    esperar("scout", lambda: del_scout() == "14")
     time.sleep(45)  # al menos dos corridas más: no debe repetir
-    comprobar(sql("select string_agg(url, ' ' order by url) from empleo.vacantes where fuente = 'gemini-scout'")
-              == "https://jobs.lever.co/fx/ok https://jobs.lever.co/fx/repetida", "solo entran las 200, sin 404 ni 302, sin duplicar")
-    comprobar(sql("select distinct estado || ',' || elegibilidad || ',' || titulo from empleo.vacantes where url like '%/ok'") == "nueva,sin_confirmar,Puesto ok, con coma", "estado, elegibilidad y comas intactas")
+    esperadas = [1, 4] + list(range(20, 32))
+    comprobar(del_scout("string_agg(right(fuente_job_id, 2)::int::text, ' ' order by right(fuente_job_id, 2))")
+              == " ".join(map(str, esperadas)),
+              "solo entran las nuevas con 200: sin 404, 302, listado ni repetidas por url, job id o empresa + título")
+    comprobar(sql("select string_agg(c::text, ' ' order by t) from (select creado_en t, count(*) c from empleo.vacantes where fuente = 'gemini-scout' group by 1) g") == "10 4", "máximo 10 nuevas por corrida")
+    comprobar(del_scout("count(*) filter (where url = 'https://jobs.lever.co/fx/' || fuente_job_id and estado = 'nueva' and elegibilidad = 'sin_confirmar')") == "14", "url canónica, job id, estado y elegibilidad")
+    comprobar(del_scout("count(*) filter (where titulo = 'Puesto 1, con coma')") == "1", "comas intactas")
     comprobar(not any(x["url"] == "/ats/destino" for x in log()), "no sigue redirecciones")
     gem = [x for x in log() if x["url"] == "/gemini"]
     comprobar(gem and all(x["key"] == "clave-de-prueba" for x in gem) and any("resultado de búsqueda" in x["body"]["contents"][0]["parts"][0]["text"] for x in gem),
               "clave por header y el texto de la búsqueda llega a la extracción")
+    comprobar(not avisos(), "sin fallo ni vacantes nuevas, silencio")
+
+    # --- fallos: aviso por Telegram
+    http(mock + "/modo", {"fallaGemini": True})
+    aviso = esperar("aviso de Gemini", avisos)[0]
+    comprobar("Gemini · Búsqueda" in aviso["text"] and str(aviso["chat_id"]) == CHAT, "si Gemini falla avisa al chat y dice el paso")
+    http(mock + "/modo", {"fallaGemini": False})
+    time.sleep(25)
+    previos = len(avisos())
+    sql("alter table empleo.vacantes rename to vacantes_fuera")
+    esperar("aviso de base", lambda: any("Postgres · Insertar" in m["text"] for m in avisos()[previos:]))
+    sql("alter table empleo.vacantes_fuera rename to vacantes")
+    comprobar(True, "si la base falla avisa y dice el paso")
+    comprobar(del_scout() == "14", "los fallos no dejan filas de más")
 
     # --- botones
     def tocar(data, chat=111, user=111, clave=secreto):
