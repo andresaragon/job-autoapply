@@ -31,6 +31,8 @@ manuales: ahí el error se ve en pantalla.
 
 ## Importar y activar
 1. En n8n, crear la credencial *Header Auth* con nombre de header `x-goog-api-key` y la clave de Gemini.
+   La clave debe ser de un proyecto **con facturación**: la capa gratuita no incluye la búsqueda de Google
+   en `gemini-3.8-flash` ([precios](https://ai.google.dev/gemini-api/docs/pricing), leídos el 2026-12-31).
 2. `CRED_GEMINI=<id> CRED_PG=<id> CRED_TELEGRAM=<id> TELEGRAM_CHAT_ID=<n> python3 n8n/preparar_importacion.py n8n/job-scout-daily.json > /tmp/scout.json`
 3. Copiar al contenedor e importar con `n8n import:workflow --input=...`. Queda inactivo.
 4. Ejecutarlo una vez a mano, revisar las filas, repetir y comprobar que no duplica.
