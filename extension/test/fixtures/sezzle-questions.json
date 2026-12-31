@@ -1,0 +1,213 @@
+[
+ {
+  "label": "First Name",
+  "required": true,
+  "name": "first_name",
+  "type": "text",
+  "options": []
+ },
+ {
+  "label": "Last Name",
+  "required": true,
+  "name": "last_name",
+  "type": "text",
+  "options": []
+ },
+ {
+  "label": "Email",
+  "required": true,
+  "name": "email",
+  "type": "text",
+  "options": []
+ },
+ {
+  "label": "Phone",
+  "required": true,
+  "name": "phone",
+  "type": "text",
+  "options": []
+ },
+ {
+  "label": "Resume/CV",
+  "required": true,
+  "name": "resume",
+  "type": "file",
+  "options": []
+ },
+ {
+  "label": "Cover Letter",
+  "required": false,
+  "name": "cover_letter",
+  "type": "file",
+  "options": []
+ },
+ {
+  "label": "Do you have an eligible work authorization to work in Colombia?",
+  "required": true,
+  "name": "question_33474433003",
+  "type": "select",
+  "options": [
+   "Yes",
+   "No"
+  ]
+ },
+ {
+  "label": "What country and city do you reside in?",
+  "required": true,
+  "name": "question_33474434003",
+  "type": "text",
+  "options": []
+ },
+ {
+  "label": "Do you have a Bachelor's in computer science or similar fields?",
+  "required": true,
+  "name": "question_33474435003",
+  "type": "select",
+  "options": [
+   "Yes",
+   "No"
+  ]
+ },
+ {
+  "label": "How many years of experience do you have in data engineering or software engineering, including hands-on ownership of production data pipelines and operational workflows?",
+  "required": true,
+  "name": "question_33474436003",
+  "type": "text",
+  "options": []
+ },
+ {
+  "label": "Which university did you graduate from? (Bachelor's) ",
+  "required": false,
+  "name": "question_33474437003",
+  "type": "text",
+  "options": []
+ },
+ {
+  "label": "What is your undergraduate GPA?",
+  "required": true,
+  "name": "question_33474438003",
+  "type": "select",
+  "options": [
+   "Below 3",
+   "3.0-3.09",
+   "3.1 - 3.19",
+   "3.2 - 3.29",
+   "3.3 - 3.39",
+   "3.4 - 3.49",
+   "3.5 - 3.59",
+   "3.6 - 3.69",
+   "3.7 - 3.79",
+   "3.8 - 3.89",
+   "3.9 - 3.99",
+   "4.0 - 4.09",
+   "4.1 - 4.19",
+   "4.2 - 4.29",
+   "4.3 - 4.39",
+   "4.4 - 4.49",
+   "4.5 - 4.59",
+   "4.6 - 4.69",
+   "4.7 - 4.79",
+   "4.8 - 4.89",
+   "4.9 - 4.99",
+   "5.0",
+   "N/A"
+  ]
+ },
+ {
+  "label": "Please upload a copy of your unofficial university transcripts.",
+  "required": true,
+  "name": "question_33474439003",
+  "type": "file",
+  "options": []
+ },
+ {
+  "label": "What is your monthly GROSS salary expectation in USD?",
+  "required": true,
+  "name": "question_33474440003",
+  "type": "text",
+  "options": []
+ },
+ {
+  "label": "How did you hear about this opportunity?",
+  "required": true,
+  "name": "question_33474441003",
+  "type": "select",
+  "options": [
+   "Company Website",
+   "LinkedIn",
+   "Indeed",
+   "Glassdoor",
+   "Referral from a Friend or Colleague",
+   "TikTok",
+   "Facebook",
+   "Instagram",
+   "Other"
+  ]
+ },
+ {
+  "label": "What is your English level?",
+  "required": true,
+  "name": "question_33474442003",
+  "type": "select",
+  "options": [
+   "A1 – Beginner: I can use basic everyday phrases if the other person speaks slowly and clearly.",
+   "A2 – Elementary: I can communicate in simple, routine exchanges on familiar topics.",
+   "B1 – Intermediate: I can understand the main points on familiar topics and describe experiences and plans.",
+   "B2 – Upper Intermediate: I can speak fluently enough to talk with native speakers without strain, including about technical topics in my field.",
+   "C1 – Advanced: I can express myself fluently and spontaneously for social, academic and professional purposes.",
+   "C2 – Proficient: I can understand virtually everything and express myself precisely, even in complex situations."
+  ]
+ },
+ {
+  "label": "Linkedin profile",
+  "required": true,
+  "name": "question_33474443003",
+  "type": "text",
+  "options": []
+ },
+ {
+  "label": "Location",
+  "required": true,
+  "name": "location",
+  "type": "location",
+  "options": []
+ },
+ {
+  "label": "VeteranStatus",
+  "required": false,
+  "name": "veteran_status",
+  "type": "select",
+  "options": [
+   "I don't wish to answer",
+   "I identify as one or more of the classifications of a protected veteran",
+   "I am not a protected veteran"
+  ]
+ },
+ {
+  "label": "Race",
+  "required": false,
+  "name": "race",
+  "type": "select",
+  "options": [
+   "Decline To Self Identify",
+   "Two or More Races",
+   "Native Hawaiian or Other Pacific Islander",
+   "White",
+   "Hispanic or Latino",
+   "Black or African American",
+   "Asian",
+   "American Indian or Alaskan Native"
+  ]
+ },
+ {
+  "label": "Gender",
+  "required": false,
+  "name": "gender",
+  "type": "select",
+  "options": [
+   "Decline To Self Identify",
+   "Female",
+   "Male"
+  ]
+ }
+]

@@ -23,7 +23,8 @@ async function pendingVacantes() {
   if (!tracker.url || !tracker.token) return null;
   const res = await fetch(tracker.url, { headers: { "x-autofill-token": tracker.token } });
   if (!res.ok) return null;
-  return (await res.json()).vacantes || [];
+  const { vacantes = [], banco = [] } = await res.json();
+  return vacantes.map((v) => ({ ...v, banco }));
 }
 
 // Qué vacante se llenó en cada pestaña (sobrevive a la navegación hacia la página de «gracias»).

@@ -30,6 +30,7 @@ const VACANTE = {
   id: "999",
   empresa: "Fixture Inc",
   fuente: "linkedin",
+  banco: [{ pregunta: "What is your salary expectation?", respuesta: "4000 USD" }],
   carta: "Hello Fixture team,\n\nThis is the cover letter.",
   respuestas_sugeridas: [
     "- Location/authorization: Based in Colombia; available as contractor for remote work from Colombia.",
@@ -95,7 +96,7 @@ try {
   assert.match(fields.q2.value, /^Based in Colombia/);
   ok("q3", "No"); // autorizado en EE.UU.
   ok("q4", "No"); // visa
-  ok("q7", "USD 3,900/month"); // el tracker trae [completar]: manda el salario fijo (15-dic-2026), no el del perfil
+  ok("q7", "4000 USD"); // el tracker trae [completar]: manda el banco, no el perfil
   ok("cover_letter_text", VACANTE.carta);
   ok("q6", "LinkedIn"); // How did you hear about us? — sale de la fuente del tracker
   review("q8"); // driver's license — obligatoria sin respuesta

@@ -100,10 +100,6 @@
     return list;
   }
 
-  function cleanToken(str) {
-    return String(str || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-  }
-
   function findFieldByHeuristics(keywords, inputTypes = ["text", "email", "tel", "url"]) {
     const inputs = getAllInputs();
 
@@ -133,12 +129,8 @@
         continue;
       }
 
-      const id = (input.id || "").toLowerCase();
-      const name = (input.name || "").toLowerCase();
-      const placeholder = (input.placeholder || "").toLowerCase();
-      const ariaLabel = (input.getAttribute("aria-label") || "").toLowerCase();
-      const autocomplete = (input.getAttribute("autocomplete") || "").toLowerCase();
-      const dataFieldName = (input.closest("[data-field-name]")?.getAttribute("data-field-name") || "").toLowerCase();
+      const attrs = [input.id, input.name, input.placeholder, input.getAttribute("autocomplete"),
+        input.closest("[data-field-name]")?.getAttribute("data-field-name")].filter(Boolean);
 
       // Buscar texto del label asociado
       let labelText = "";
@@ -158,37 +150,10 @@
         labelText = (questionText(input) || "").toLowerCase();
       }
 
-      const idClean = cleanToken(id);
-      const nameClean = cleanToken(name);
-      const placeholderClean = cleanToken(placeholder);
-      const ariaClean = cleanToken(ariaLabel);
-      const autoClean = cleanToken(autocomplete);
-      const dataClean = cleanToken(dataFieldName);
-      const labelClean = cleanToken(labelText);
-
-      for (const kw of keywords) {
-        const kwLower = kw.toLowerCase();
-        const kwClean = cleanToken(kw);
-        if (
-          id.includes(kwLower) ||
-          name.includes(kwLower) ||
-          placeholder.includes(kwLower) ||
-          ariaLabel.includes(kwLower) ||
-          autocomplete.includes(kwLower) ||
-          labelText.includes(kwLower) ||
-          (kwClean && (
-            idClean.includes(kwClean) ||
-            nameClean.includes(kwClean) ||
-            placeholderClean.includes(kwClean) ||
-            ariaClean.includes(kwClean) ||
-            autoClean.includes(kwClean) ||
-            dataClean.includes(kwClean) ||
-            labelClean.includes(kwClean)
-          ))
-        ) {
-          return input;
-        }
-      }
+      const label = labelText || input.getAttribute("aria-label") || "";
+      const M = window.JobAutoApplyMatcher;
+      if (M.isManual(label)) continue;
+      if (keywords.some((keyword) => M.keywordMatches(keyword, { label, attrs }))) return input;
     }
     return null;
   }
@@ -206,17 +171,14 @@
     }
     filledEls = [];
     if (vacante && vacante.carta) {
-      profile = { ...profile, coverLetter: vacante.carta };
+      profile = { ...profile, coverLetter: window.JobAutoApplyMatcher.cleanLetter(vacante.carta) };
     }
 
     const ats = detectAts();
     let filledCount = 0;
     const filledFields = [];
 
-    // Derivar primer y segundo nombre si no vienen separados
-    const parts = (profile.fullName || "").trim().split(/\s+/);
-    const firstName = profile.firstName || parts[0] || "";
-    const lastName = profile.lastName || parts.slice(1).join(" ") || "";
+    const { firstName, lastName } = window.JobAutoApplyMatcher.splitName(profile);
 
     const fieldDefinitions = [
       {
@@ -234,7 +196,7 @@
           "input[autocomplete='given-name']",
           ".cnl-firstname-row input"
         ],
-        keywords: ["first name", "firstname", "first_name", "nombre", "primer nombre", "given name"]
+        keywords: ["first name", "firstname", "first_name", "nombre", "nombres", "primer nombre", "given name"]
       },
       {
         name: "Last Name",
@@ -348,9 +310,6 @@
           "input[name='location']",
           "input[name='City']",
           "input[name='Country']",
-          "input[name*='address' i]",
-          "input[id*='location' i]",
-          "input[id*='city' i]",
           "[data-field-name='City'] input",
           "[data-field-name='Country'] input"
         ],
@@ -409,7 +368,7 @@
     // Preguntas del formulario con las respuestas del tracker
     let answers = null;
     if (vacante && window.JobAutoApplyMatcher) {
-      answers = fillAnswers(vacante.respuestas_sugeridas || "", profile, vacante);
+      answers = fillAnswers(profile, vacante);
       filledCount += answers.filled.length;
     }
 
@@ -583,20 +542,9 @@
     return clean(wrap ? wrap.textContent : radio.value);
   }
 
-  function answerItems(raw, profile, vacante) {
+  function fillAnswers(profile, vacante) {
     const M = window.JobAutoApplyMatcher;
-    const extras = [
-      ["How did you hear about us?", M.sourceLabel(vacante && vacante.fuente)],
-      // Antes que el salario del perfil: un USD del perfil no puede ir a un campo que pide pesos.
-      ...M.fixedExtras(new Date(), profile),
-      ["What is your salary expectation?", profile && profile.salaryExpectation],
-    ];
-    return M.withDefaults(M.parseAnswers(raw), extras);
-  }
-
-  function fillAnswers(raw, profile, vacante) {
-    const M = window.JobAutoApplyMatcher;
-    const items = answerItems(raw, profile, vacante);
+    const items = M.answerItems(vacante, profile);
     const result = { filled: [], pending: [], review: [], unmatched: [] };
 
     const fields = getAllInputs().filter((el) => {
@@ -610,6 +558,11 @@
       const isSelect = el.tagName.toLowerCase() === "select";
       const alreadyFilled = isSelect ? el.selectedIndex > 0 : clean(el.value) !== "";
       if (!question || alreadyFilled) continue;
+      if (M.isManual(question)) {
+        markForReview(el);
+        result.review.push(question);
+        continue;
+      }
 
       const match = M.matchQuestion(question, items);
       if (!match) {
@@ -628,15 +581,29 @@
         }
         continue;
       }
-      if (item.pending) {
+      if (item.pending || item.doubt) {
         markForReview(el);
         result.pending.push(question);
         continue;
       }
 
-      const answer = M.answerFor(item, question);
+      let answer = M.answerFor(item, question);
+      if (answer !== null && !isSelect) {
+        answer = M.formatForField(answer, { type: (el.getAttribute("type") || "text").toLowerCase(), label: question, placeholder: el.placeholder, intent: item.intent });
+      }
+      if (answer === null) {
+        markForReview(el);
+        result.review.push(question);
+        continue;
+      }
+      // Varias líneas en un campo de una sola: no es un valor limpio.
+      if (!isSelect && el.tagName !== "TEXTAREA" && answer.includes("\n")) {
+        markForReview(el);
+        result.review.push(question);
+        continue;
+      }
       if (isSelect) {
-        const idx = M.pickOption(Array.from(el.options).map((o) => o.textContent), answer);
+        const idx = M.pickOption(Array.from(el.options).map((o) => o.textContent), answer, item);
         if (idx < 0) {
           markForReview(el);
           result.review.push(question);
@@ -681,12 +648,12 @@
         }
         continue;
       }
-      if (match.item.pending) {
+      if (match.item.pending || match.item.doubt) {
         markRadioGroup(radios);
         result.pending.push(question);
         continue;
       }
-      const idx = M.pickOption(radios.map(radioOptionText), match.item.answer);
+      const idx = M.pickOption(radios.map(radioOptionText), M.optionValue(match.item, question), match.item);
       if (idx < 0) {
         markRadioGroup(radios);
         result.review.push(question);
@@ -707,8 +674,8 @@
       if (group.length < 2 || group.some((b) => b.checked)) continue;
       const question = radioGroupQuestion(group);
       const match = question && M.matchQuestion(question, items);
-      if (!match || match.item.pending || match.item.skip) continue;
-      const idx = M.pickOption(group.map(radioOptionText), match.item.answer);
+      if (!match || match.item.pending || match.item.doubt || match.item.skip) continue;
+      const idx = M.pickOption(group.map(radioOptionText), M.optionValue(match.item, question), match.item);
       if (idx < 0) {
         markRadioGroup(group);
         result.review.push(question);
@@ -764,7 +731,7 @@
       const before = result.answers.filled.length;
       const ctx = {
         M: window.JobAutoApplyMatcher,
-        items: answerItems(vacante.respuestas_sugeridas || "", profile, vacante),
+        items: window.JobAutoApplyMatcher.answerItems(vacante, profile),
         profile,
         inputs: getAllInputs(),
         questionText,

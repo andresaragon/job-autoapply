@@ -133,7 +133,7 @@ test("distingue autorización laboral local de autorización estadounidense", ()
   const usWorkAuth = M.matchQuestion("Do you have work authorization in the United States?", items);
 
   assert.equal(local.item.intent, "local_auth");
-  assert.equal(local.item.answer, "Yes. I am legally authorized to work in Colombia.");
+  assert.equal(local.item.answer, "Yes");
   assert.equal(residence.item.intent, "local_auth");
   assert.equal(workAuthCol.item.intent, "local_auth");
   assert.equal(workAuthRes.item.intent, "local_auth");
@@ -243,6 +243,14 @@ test("el llenado automático exige la misma oferta, no algo parecido", () => {
   assert.ok(M.matchExact(`https://jobs.lever.co/acme/${uuid}/apply`, v("https://x.com", `Formulario: https://jobs.lever.co/acme/${uuid}, Gap`)));
 });
 
+test("reconoce «Santiago de Cali» como su ciudad, sin confundirla con otras Santiago", () => {
+  assert.equal(M.pickPlace(["Santiago de Cali, Valle del Cauca, Colombia"], "Cali, Colombia"), 0);
+  assert.equal(M.pickPlace(["Santiago, Chile", "Santiago de Cali, COL", "Santiago de Compostela, Spain"], "Cali, Colombia"), 1);
+  assert.equal(M.pickPlace(["Santiago de Cali, Valle, Mexico", "Santiago de Chile"], "Cali, Colombia"), -1);
+  assert.deepEqual(M.cityNames("Cali, Colombia"), ["cali", "santiago de cali"]);
+  assert.deepEqual(M.cityNames("Bogotá, Colombia"), ["bogota"]);
+});
+
 test("no elige una ciudad que no es la suya", () => {
   assert.equal(M.pickPlace(["Bogotá, Colombia", "São Paulo, Brazil"], "Cali, Colombia"), -1);
   assert.equal(M.pickPlace(["Calima, Valle, Colombia", "Cali, Valle, Colombia"], "Cali, Colombia"), 1);
@@ -314,24 +322,16 @@ const TRACKER_PENDIENTES = `### Availability start date ✱ (DD/MM/AAAA)
 A tu criterio (puedes elegir "Prefer not to say").`;
 
 function conFijos(now = new Date(2026, 11, 15)) {
-  return M.withDefaults(M.parseAnswers(TRACKER_PENDIENTES), M.fixedExtras(now));
+  return M.withDefaults(M.parseAnswers(TRACKER_PENDIENTES), M.fixedExtras());
 }
 
-test("fecha de inicio = hoy + 1 mes, con el día ajustado al fin de mes", () => {
-  const dia = (d) => M.fixedExtras(d).find(([q]) => /start date/i.test(q))[1];
-  assert.equal(dia(new Date(2026, 11, 15)), "15/01/2027");
-  assert.equal(dia(new Date(2026, 0, 31)), "28/02/2026");
-  assert.equal(dia(new Date(2028, 0, 31)), "29/02/2028");
-  assert.equal(dia(new Date(2026, 11, 31)), "31/01/2027");
+test("el código no trae salario ni fecha de inicio: salen del banco de respuestas", () => {
+  assert.equal(M.fixedExtras().some(([q]) => /salary|start date/i.test(q)), false);
 });
 
 test("los datos fijos reemplazan los [COMPLETAR] del tracker", () => {
   const items = conFijos();
   const ask = (label) => M.matchQuestion(label, items);
-
-  const inicio = ask("When will you be available to start working with us? (DD/MM/AAAA)");
-  assert.equal(inicio.item.pending, false);
-  assert.equal(inicio.item.answer, "15/01/2027");
 
   const familiares = ask("Do you have any relatives (such as parents, in-laws), close friends, or acquaintances who currently work at CI&T?");
   assert.equal(familiares.item.pending, false);
@@ -351,21 +351,12 @@ test("el encabezado opcional de discapacidad/género no se cuela como respuesta 
   assert.equal(M.matchQuestion("Disability status", items)?.item.answer ?? null, null);
 });
 
-test("el salario sale en USD o en COP según lo que pida el campo", () => {
-  const items = conFijos();
-  const usd = M.matchQuestion("What is your salary expectation?", items);
-  assert.equal(M.answerFor(usd.item, "What is your salary expectation?"), "USD 3,900/month");
-  for (const label of ["Expectativa salarial en pesos colombianos", "Salary expectation (COP)", "Desired salary in Colombian pesos"]) {
-    const m = M.matchQuestion(label, items);
-    assert.equal(M.answerFor(m.item, label), "COP 13,600,000/month", label);
-  }
-});
-
-test("el salario fijo manda sobre el del perfil (un USD del perfil no puede ir a un campo en pesos)", () => {
-  const items = M.withDefaults(M.parseAnswers(TRACKER_PENDIENTES), [...M.fixedExtras(new Date(2026, 11, 15)), ["What is your salary expectation?", "USD 4000/month, negotiable"]]);
+test("un salario en USD no va a un campo que pide pesos", () => {
+  const items = M.withDefaults([], [["What is your salary expectation?", "USD 4000/month"]]);
   const label = "What is your salary expectation? (please inform the gross amount in Colombian Pesos)";
   const m = M.matchQuestion(label, items);
-  assert.equal(M.answerFor(m.item, label), "COP 13,600,000/month");
+  assert.equal(M.answerFor(m.item, label), null);
+  assert.equal(M.answerFor(m.item, "What is your salary expectation?"), "USD 4000/month");
 });
 
 const NIVELES = [
@@ -450,7 +441,7 @@ const DIV = {
     ["Black, Afro-Colombian, Raizal, Palenquero (NARP)", "Gypsy or room", "Indigenous", "Non Ethnic Population", "I do not wish to disclose", "Not Declared"], "I do not wish to disclose"],
   discap: ["To understand better your necessities or any accommodations you need for our process & interviews, we would like to know if you are a person with disabilities?", ["Yes", "No"], "Yes"],
 };
-const conDiv = () => M.withDefaults(M.parseAnswers(TRACKER_PENDIENTES), M.fixedExtras(new Date(2026, 11, 15), PERFIL_DIV));
+const conDiv = () => M.withDefaults(M.parseAnswers(TRACKER_PENDIENTES), M.fixedExtras(PERFIL_DIV));
 
 test("las preguntas de diversidad se responden con lo que trae el perfil local", () => {
   const items = conDiv();
@@ -463,7 +454,7 @@ test("las preguntas de diversidad se responden con lo que trae el perfil local",
 });
 
 test("sin datos de diversidad en el perfil no se responde nada (ni queda el «A tu criterio» del tracker)", () => {
-  const items = M.withDefaults(M.parseAnswers(TRACKER_PENDIENTES), M.fixedExtras(new Date(2026, 11, 15), {}));
+  const items = M.withDefaults(M.parseAnswers(TRACKER_PENDIENTES), M.fixedExtras({}));
   for (const [, [label, opciones]] of Object.entries(DIV)) {
     const m = M.matchQuestion(label, items);
     assert.ok(!m || m.item.skip, label); // el elemento «A tu criterio» es skip: el campo opcional se omite
@@ -479,17 +470,17 @@ const PRONOMBRES = ["He/him", "She/her", "They/them", "Xe/xem", "Ze/hir", "Ey/em
 
 test("pronombres: el tracker manda y elige una sola casilla, aunque la respuesta lleve una nota", () => {
   const items = M.withDefaults(M.parseAnswers(`### Pronouns (opcional)
-He/him (el banco dice He/His; este formulario solo ofrece He/him)`), M.fixedExtras(new Date(2026, 11, 15), {}));
+He/him (el banco dice He/His; este formulario solo ofrece He/him)`), M.fixedExtras({}));
   const m = M.matchQuestion("Pronouns", items);
   assert.ok(m, "sin match para Pronouns");
   assert.equal(PRONOMBRES[M.pickOption(PRONOMBRES, M.answerFor(m.item, "Pronouns"))], "He/him");
 });
 
 test("pronombres: sin respuesta del tracker se usan los del perfil local; sin ninguno no se marca nada", () => {
-  const conPerfil = M.withDefaults([], M.fixedExtras(new Date(2026, 11, 15), { diversity: { pronouns: "They/them" } }));
+  const conPerfil = M.withDefaults([], M.fixedExtras({ diversity: { pronouns: "They/them" } }));
   const m = M.matchQuestion("Pronouns", conPerfil);
   assert.equal(PRONOMBRES[M.pickOption(PRONOMBRES, m.item.answer)], "They/them");
-  const sin = M.withDefaults([], M.fixedExtras(new Date(2026, 11, 15), {}));
+  const sin = M.withDefaults([], M.fixedExtras({}));
   assert.equal(M.matchQuestion("Pronouns", sin), null);
 });
 
