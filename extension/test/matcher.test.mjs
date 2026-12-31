@@ -133,7 +133,7 @@ test("distingue autorización laboral local de autorización estadounidense", ()
   const usWorkAuth = M.matchQuestion("Do you have work authorization in the United States?", items);
 
   assert.equal(local.item.intent, "local_auth");
-  assert.equal(local.item.answer, "Yes. I am legally authorized to work in Colombia.");
+  assert.equal(local.item.answer, "Yes");
   assert.equal(residence.item.intent, "local_auth");
   assert.equal(workAuthCol.item.intent, "local_auth");
   assert.equal(workAuthRes.item.intent, "local_auth");
