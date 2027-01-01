@@ -66,6 +66,9 @@ Un valor de entorno de Docker admite 128 KB como máximo y un CV lo supera: por 
 3. «Formulario llenado» (y «salió un CAPTCHA» si aplica). 4. Resuelve, envía. 5. «Postulación confirmada».
 Si se cierra o vence sin confirmar: la vacante vuelve a `propuesta` y llegan los botones Postular otra vez / Postulé / Descartar
 (si ya enviaste y la detección falló, **Postulé** lo registra).
+Si el navegador no llega a abrir, el aviso trae el motivo (por ejemplo «Permission denied: run.sh» o el error de docker), la
+vacante vuelve a `propuesta` y ese fallo no gasta sus 3 intentos. Al copiar los archivos al VPS, `run.sh` debe seguir
+siendo ejecutable (en git está como `100755`).
 
 ## Medir la fricción de la IP
 `~/.local/state/postular-remoto/eventos.jsonl` (sin contraseñas ni tokens) guarda `lanzando`, `llenado`, `captcha`,

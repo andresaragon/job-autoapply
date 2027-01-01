@@ -169,6 +169,71 @@ class PollerTest(unittest.TestCase):
         self.assertEqual(Fake.posts, [{"id": 7, "accion": "devolver"}])
         self.assertIn("no se pudo abrir", self.textos()[-1])
 
+    def test_run_sh_del_repo_es_ejecutable(self):
+        # 31-dic: un despliegue lo dejó en 644 y el botón Postular murió tres veces sin avisar.
+        self.assertTrue(os.access(AQUI.parent / "run.sh", os.X_OK))
+
+    def test_si_run_sh_no_se_puede_ejecutar_avisa_el_motivo_y_devuelve_la_fila(self):
+        Fake.vacantes = [vacante()]
+        self.run_sh.chmod(0o644)
+        self.assertEqual(poller.pasada(), 0)
+        self.assertEqual(Fake.posts, [{"id": 7, "accion": "devolver"}])
+        self.assertEqual(len(Fake.telegram), 1)
+        texto = Fake.telegram[0]["text"]
+        self.assertIn("Acme &lt;b&gt;", texto)
+        self.assertIn("no se pudo abrir", texto)
+        self.assertIn("Permission denied: run.sh", texto)
+        self.assertNotIn("None", texto)
+        self.assertIn("La devolví a propuestas", texto)
+        datos = [b["callback_data"] for fila in Fake.telegram[0]["reply_markup"]["inline_keyboard"] for b in fila]
+        self.assertIn("lanz:7", datos)
+        self.assertIn("Permission denied", (poller.ESTADO / "eventos.jsonl").read_text())
+        self.assertEqual(poller.intentos(7), 0, "un fallo del anfitrión no gasta los intentos de la vacante")
+
+    def test_si_falta_run_sh_o_la_configuracion_tambien_avisa(self):
+        for falta in (self.run_sh, poller.SECRETOS / "novnc_base_url"):
+            Fake.vacantes, Fake.posts, Fake.telegram = [vacante()], [], []
+            falta.unlink()
+            self.assertEqual(poller.pasada(), 0)
+            self.assertIn(f"No such file or directory: {falta.name}", self.textos()[-1])
+            self.assertEqual(Fake.posts, [{"id": 7, "accion": "devolver"}])
+            self.set_run("0", [])
+
+    def test_si_docker_falla_el_aviso_lleva_su_error_sin_secretos(self):
+        Fake.vacantes = [vacante()]
+        self.run_sh.write_text("#!/bin/bash\nprintf 'docker: Error <x>: bind: address already in use 123:abc tok.\\n\\nRun %s for more information\\n' \"'docker run --help'\" >&2\nexit 125\n")
+        poller.pasada()
+        texto = self.textos()[-1]
+        self.assertIn("docker: Error &lt;x&gt;: bind: address already in use", texto)
+        self.assertIn("código 125", texto)
+        self.assertNotIn("123:abc", texto)
+        self.assertNotIn("for more information", texto)
+        self.assertNotIn("123:abc", (poller.ESTADO / "eventos.jsonl").read_text())
+
+    def test_un_error_del_lanzador_antes_de_la_pantalla_va_en_el_aviso(self):
+        Fake.vacantes = [vacante()]
+        self.run_sh.write_text("#!/bin/bash\necho '{\"evento\":\"config_invalida\",\"mensaje\":\"perfil roto\"}'\nexit 2\n")
+        poller.pasada()
+        self.assertIn("perfil roto", self.textos()[-1])
+
+    def test_avisa_aunque_el_tracker_no_responda_al_devolver(self):
+        self.run_sh.chmod(0o644)
+        original, poller.tracker = poller.tracker, lambda metodo="GET", cuerpo=None: (
+            (200, {"vacantes": [vacante()]}) if metodo == "GET" else (_ for _ in ()).throw(poller.urllib.error.URLError("caído")))
+        try:
+            poller.pasada()
+        finally:
+            poller.tracker = original
+        self.assertIn("Permission denied", self.textos()[-1])
+        self.assertIn("No pude devolverla", self.textos()[-1])
+        self.assertEqual(poller.intentos(7), 1, "si no se devolvió, el tope sigue contando")
+
+    def test_un_cierre_sin_confirmar_no_lleva_motivo_tecnico(self):
+        Fake.vacantes = [vacante()]
+        self.set_run("10", ["novnc", "pantalla", "timeout"])
+        poller.pasada()
+        self.assertNotIn("Motivo:", self.textos()[-1])
+
     def test_enlaces_no_soportados_no_lanzan_nada(self):
         for notas, url in [("sin enlace", "https://www.linkedin.com/jobs/view/1"), ("Formulario: http://jobs.lever.co/a/b", "http://jobs.lever.co/a/b"),
                            ("Formulario: https://evil.com/jobs.lever.co/a", "https://evil.com/x"), ("Formulario: https://jobs.lever.co.evil.com/a", None),
