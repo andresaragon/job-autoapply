@@ -9,6 +9,7 @@ Una pasada por ejecución (la dispara un temporizador de systemd o cron cada min
      persona en el navegador remoto.
   4. Al terminar: código 0 = la extensión ya la marcó como postulada. Cualquier otro: devuelve la fila a `propuesta`
      (accion=devolver) y manda los botones Postular / Postulé / Descartar por si la persona ya había enviado.
+  5. Si el navegador no llega a abrir (run.sh sin permiso, docker caído, falta un secreto…), el aviso lleva el motivo.
 
 Configuración en la carpeta de secretos (la misma de run.sh; archivos 600, fuera del repo):
   tracker_url, tracker_token, telegram_bot_token, telegram_chat_id, novnc_base_url (https://<host>.<tailnet>.ts.net:6080)
@@ -66,7 +67,9 @@ def telegram(texto, botones=None):
     if botones:
         cuerpo["reply_markup"] = {"inline_keyboard": botones}
     try:
-        http("POST", f"{TELEGRAM}/bot{leer('telegram_bot_token')}/sendMessage", cuerpo)
+        estado = http("POST", f"{TELEGRAM}/bot{leer('telegram_bot_token')}/sendMessage", cuerpo)[0]
+        if estado != 200:
+            log("telegram_fallo", http=estado)
     except Exception as e:  # noqa: BLE001
         log("telegram_fallo", error=type(e).__name__)
 
@@ -110,7 +113,26 @@ def botones(id_):
 
 
 def devolver(id_):
-    return tracker("POST", {"id": int(id_), "accion": "devolver"})[0]
+    """Código HTTP del tracker, o 0 si no respondió (el aviso por Telegram debe salir igual)."""
+    try:
+        return tracker("POST", {"id": int(id_), "accion": "devolver"})[0]
+    except (OSError, ValueError) as e:
+        log("devolver_fallo", id=str(id_), error=type(e).__name__)
+        return 0
+
+
+def motivo_legible(texto, *ocultar):
+    """Las últimas líneas útiles de un error, sin tokens ni contraseñas, para Telegram y el registro."""
+    for nombre in ("telegram_bot_token", "tracker_token"):
+        try:
+            ocultar += (leer(nombre),)
+        except (OSError, ValueError):
+            pass
+    for secreto in filter(None, ocultar):
+        texto = texto.replace(secreto, "***")
+    # docker cierra sus errores con una línea de ayuda que no dice nada del fallo.
+    lineas = [x.strip() for x in texto.splitlines() if x.strip() and "docker run --help" not in x]
+    return " · ".join(lineas[-3:])[-300:]
 
 
 def esc(x):
@@ -137,9 +159,15 @@ def olvidar_intentos(id_):
 
 def lanzar(v, url):
     id_, nombre = str(v["id"]), f"{esc(v.get('empresa'))} — {esc(v.get('titulo'))}"
-    base = leer("novnc_base_url").rstrip("/")
-    p = subprocess.Popen([RUN_SH, "--url", url], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        base = leer("novnc_base_url").rstrip("/")
+        p = subprocess.Popen([RUN_SH, "--url", url], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    except (OSError, ValueError) as e:
+        # Sin esto la pasada moría con un traceback y la persona no se enteraba (31-dic: run.sh sin permiso de ejecución).
+        archivo = f": {Path(e.filename).name}" if getattr(e, "filename", None) else ""
+        return None, False, motivo_legible((getattr(e, "strerror", None) or type(e).__name__) + archivo)
     visto = {"novnc": False}
+    error = ""
     info = {}
     for linea in p.stdout:
         try:
@@ -167,9 +195,12 @@ def lanzar(v, url):
             telegram("🧩 Salió un CAPTCHA: resuélvelo tú en el navegador remoto.")
         elif ev in ("confirmada", "timeout", "navegador_cerrado", "error", "config_invalida"):
             log(ev, id=id_)
+            if ev in ("error", "config_invalida"):
+                error = str(e.get("mensaje") or "")
+    stderr = p.stderr.read() or ""
     codigo = p.wait()
-    detalle = (p.stderr.read() or "")[-300:]
-    return codigo, visto["novnc"], detalle
+    # Con la pantalla ya abierta, stderr es ruido del navegador: solo cuenta el error que informa el lanzador.
+    return codigo, visto["novnc"], motivo_legible(error or ("" if visto["novnc"] else stderr), info.get("password"))
 
 
 def pasada():
@@ -207,14 +238,20 @@ def pasada():
         if codigo == 0:
             telegram(f"✅ <b>{nombre}</b>: postulación confirmada y marcada como postulada.")
         else:
-            devuelta = devolver(id_) == 200
-            log("sin_confirmar", id=id_, codigo=codigo, devuelta=devuelta)
-            motivo = "no se pudo abrir el navegador remoto" if not novnc else "el navegador remoto se cerró sin confirmar el envío"
+            http_devolver = devolver(id_)
+            devuelta = http_devolver == 200
+            log("sin_confirmar", id=id_, codigo=codigo, devuelta=devuelta, **({"detalle": detalle} if detalle else {}))
+            if not novnc and devuelta:
+                olvidar_intentos(id_)  # el fallo fue del anfitrión: no gasta los intentos de la vacante
+            que = "no se pudo abrir el navegador remoto" if not novnc else "el navegador remoto se cerró sin confirmar el envío"
+            if codigo is not None:
+                que += f" (código {codigo})"
+            causa = f"\nMotivo: <code>{esc(detalle)}</code>\n" if detalle else " "
             # 409: la fila ya no estaba solicitada (p. ej. la extensión la marcó justo al final): no se dice que se devolvió.
-            cola = "La devolví a propuestas." if devuelta else "La vacante ya no estaba en «solicitada» (quizá ya quedó marcada)."
-            telegram(f"⏹ <b>{nombre}</b>: {motivo} (código {codigo}). {cola} Si ya enviaste la postulación, toca «Postulé».", botones(id_))
-            if detalle.strip() and not novnc:
-                log("detalle", id=id_, stderr=detalle.strip()[-300:])
+            cola = ("La devolví a propuestas." if devuelta else
+                    "La vacante ya no estaba en «solicitada» (quizá ya quedó marcada)." if http_devolver == 409 else
+                    "No pude devolverla a propuestas; se reintenta sola.")
+            telegram(f"⏹ <b>{nombre}</b>: {que}.{causa}{cola} Si ya enviaste la postulación, toca «Postulé».", botones(id_))
         return 0  # un contenedor por pasada
     return 0
 
